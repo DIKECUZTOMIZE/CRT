@@ -14,8 +14,6 @@ const AdminLogin = () => {
         setShowForgotPassword,
         resetEmail,
         setResetEmail,
-        registeredEmails,
-        isLoadingRegisteredEmails,
         resetOtp,
         setResetOtp,
         resetPassword,
@@ -89,43 +87,20 @@ const AdminLogin = () => {
                             </button>
                         </div>
 
-                        {registeredEmails.length > 0 ? (
-                            <label className="block text-sm text-slate-300">
-                                Select or type your registered email
-                                <input
-                                    type="email"
-                                    list="registered-email-options-admin-user"
-                                    value={resetEmail || formData.email || ""}
-                                    onChange={(event) => setResetEmail(event.target.value)}
-                                    placeholder="Select or type your registered email"
-                                    className="mt-2 h-10 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 text-white outline-none transition focus:border-amber-500"
-                                />
-                                <datalist id="registered-email-options-admin-user">
-                                    {registeredEmails.map((email) => (
-                                        <option key={email} value={email} />
-                                    ))}
-                                </datalist>
-                            </label>
-                        ) : (
-                            <label className="block text-sm text-slate-300">
-                                Email
-                                <input
-                                    type="email"
-                                    value={resetEmail || formData.email}
-                                    onChange={(event) => setResetEmail(event.target.value)}
-                                    className="mt-2 h-10 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 text-white outline-none transition focus:border-amber-500"
-                                />
-                            </label>
-                        )}
-
-                        {isLoadingRegisteredEmails && (
-                            <p className="text-xs text-slate-400">Loading saved emails...</p>
-                        )}
+                        <label className="block text-sm text-slate-300">
+                            Email
+                            <input
+                                type="email"
+                                value={resetEmail || formData.email}
+                                onChange={(event) => setResetEmail(event.target.value)}
+                                className="mt-2 h-10 w-full rounded-lg border border-slate-700 bg-slate-800 px-3 text-white outline-none transition focus:border-amber-500"
+                            />
+                        </label>
 
                         {resetStatus !== "done" && (
                             <>
                                 <label className="block text-sm text-slate-300">
-                                    Enter OTP sent to your email
+                                    If you received a code, enter it here
                                     <input
                                         type="text"
                                         inputMode="numeric"

@@ -3,6 +3,7 @@ import { Toaster } from "sonner";
 
 import AdminLogin from "../../pages/AdminLogin.jsx";
 import AdminDashboard from "../../pages/AdminDashboard.jsx";
+import { AdminAuthProvider } from "../../feature/Auth/hooks/useAdminAuth.js";
 import ProtectedRoute from "./ProtectedRoute.jsx";
 
 const AppRoutes = () => {
@@ -74,7 +75,7 @@ const AppRoutes = () => {
   ]);
 
   return (
-    <>
+    <AdminAuthProvider>
       <RouterProvider router={router} />
       <Toaster
         richColors
@@ -90,7 +91,7 @@ const AppRoutes = () => {
           },
         }}
       />
-    </>
+    </AdminAuthProvider>
   );
 };
 

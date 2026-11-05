@@ -9,8 +9,12 @@ import { normalizeAddressForStorage } from '../src/module/profile/profile.servic
 before(async () => {
   const mongoUri = process.env.MONGO_URI;
 
-  if (!mongoUri) {
-    throw new Error('MONGO_URI is not configured. Set it in backend/.env before running DB-backed tests.');
+  if (!mongoUri || !mongoUri.trim()) {
+    throw new Error('MONGO_URI is required');
+  }
+
+  if (mongoUri !== 'mongodb://mongo:27017/CRT_LIVE_TEST') {
+    throw new Error('MONGO_URI must be mongodb://mongo:27017/CRT_LIVE_TEST');
   }
 
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 });
@@ -93,21 +97,39 @@ test('google users can be created without a password', async () => {
 
 test('admin roleTitle persists through update and current-user retrieval', async () => {
   const UserModel = (await import('../src/model/user.model.js')).default;
+  let user;
+  let testFailed = false;
 
-  const user = await UserModel.create({
-    username: `role-title-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    email: `role-title-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`,
-    password: 'Password123!',
-    role: 'ADMIN',
-    fullName: 'Admin User',
-    roleTitle: 'Senior Admin',
-  });
+  try {
+    user = await UserModel.create({
+      username: `role-title-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      email: `role-title-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`,
+      password: 'Password123!',
+      role: 'ADMIN',
+      fullName: 'Admin User',
+      roleTitle: 'Senior Admin',
+    });
 
-  const updated = await updateAdminUserService(user._id, { roleTitle: 'Operations Lead' });
-  assert.equal(updated.roleTitle, 'Operations Lead', 'admin roleTitle should persist on update');
+    const updated = await updateAdminUserService(user._id, { roleTitle: 'Operations Lead' });
+    assert.equal(updated.roleTitle, 'Operations Lead', 'admin roleTitle should persist on update');
 
-  const current = await getCurrentUserService(user._id);
-  assert.equal(current.roleTitle, 'Operations Lead', 'current user response should include updated roleTitle');
-
-  await UserModel.findByIdAndDelete(user._id);
+    const current = await getCurrentUserService(user._id);
+    assert.equal(current.roleTitle, 'Operations Lead', 'current user response should include updated roleTitle');
+  } catch (error) {
+    testFailed = true;
+    throw error;
+  } finally {
+    if (user?._id) {
+      try {
+        await UserModel.findByIdAndDelete(user._id);
+      } catch (error) {
+        const cleanupError = new AggregateError([error], 'Admin roleTitle test cleanup failed');
+        if (testFailed) {
+          console.error('User cleanup failed after the original test error:', cleanupError);
+        } else {
+          throw cleanupError;
+        }
+      }
+    }
+  }
 });

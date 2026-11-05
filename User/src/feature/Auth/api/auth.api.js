@@ -22,15 +22,6 @@ export const registerUser = (account) =>
 export const registerOrganizer = (account) =>
     post(API_ENDPOINTS.organizerRegister, account);
 
-export const getRegisteredEmails = async () => {
-    try {
-        const response = await apiClient.get(API_ENDPOINTS.registeredEmails);
-        return normalizeAuthResponse(response);
-    } catch (error) {
-        throw normalizeError(error);
-    }
-};
-
 export const requestPasswordReset = (payload) =>
     post(API_ENDPOINTS.requestPasswordReset, payload);
 

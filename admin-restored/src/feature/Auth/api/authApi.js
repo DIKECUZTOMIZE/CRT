@@ -1,5 +1,6 @@
 import { normalizeAuthResponse } from "./responseUtils.js";
 import { API_BASE_URL } from "../../../app/config/apiBase.js";
+import { apiClient, API_ENDPOINTS } from "../../../app/config/axios.js";
 
 const jsonFetch = async (url, options = {}) => {
   const response = await fetch(url, {
@@ -14,25 +15,12 @@ const jsonFetch = async (url, options = {}) => {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data?.message || "Request failed");
+    const error = new Error(data?.message || "Request failed");
+    error.status = response.status;
+    throw error;
   }
 
   return data;
-};
-
-const clearAllPortalAuthCookies = () => {
-  const cookieNames = [
-    "userAccessToken",
-    "userRefreshToken",
-    "organizerAccessToken",
-    "organizerRefreshToken",
-    "adminAccessToken",
-    "adminRefreshToken",
-  ];
-
-  cookieNames.forEach((cookieName) => {
-    document.cookie = `${cookieName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
-  });
 };
 
 export const loginAdmin = async (payload) => {
@@ -44,32 +32,17 @@ export const loginAdmin = async (payload) => {
   return normalizeAuthResponse(data);
 };
 
-export const logoutAdmin = async () => {
-  try {
-    await jsonFetch(`${API_BASE_URL}/api/auth/logout`, {
-      method: "POST",
-    });
-  } finally {
-    clearAllPortalAuthCookies();
-  }
-};
+export const logoutAdmin = async () => jsonFetch(`${API_BASE_URL}/api/auth/logout`, {
+  method: "POST",
+});
 
-export const getCurrentAdmin = async () => {
-  const data = await jsonFetch(`${API_BASE_URL}/api/auth/current-user`, {
-    method: "GET",
+export const getCurrentAdmin = async ({ skipAuthRefresh = false } = {}) => {
+  const { data } = await apiClient.get(API_ENDPOINTS.currentUser, {
+    skipAuthRefresh,
     headers: { Accept: "application/json" },
   });
 
   return data?.data?.user || data?.user || null;
-};
-
-export const getRegisteredEmails = async () => {
-  const data = await jsonFetch(`${API_BASE_URL}/api/auth/password-reset/emails`, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
-
-  return normalizeAuthResponse(data);
 };
 
 export const requestPasswordReset = async (payload) => {

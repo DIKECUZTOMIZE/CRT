@@ -127,7 +127,7 @@ export const useHomeEvents = (searchQuery = "", selectedCategory = "all") => {
   const normalizedSearch = String(searchQuery ?? "").trim();
   const normalizedCategory = String(selectedCategory ?? "all").trim();
 
-  const { data, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
+  const { data, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage, refetch } = useInfiniteQuery({
     queryKey: [
       "public-events-home",
       locationFilters.state || "all",
@@ -173,5 +173,6 @@ export const useHomeEvents = (searchQuery = "", selectedCategory = "all") => {
     isLoading,
     isError,
     error,
+    refetch,
   };
 };

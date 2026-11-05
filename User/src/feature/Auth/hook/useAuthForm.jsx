@@ -8,7 +8,27 @@ import {
   registerOrganizerAccount,
   registerUserAccount,
 } from "../state/auth.slice.js";
-import { normalizeRole } from "../../../app/utils/roleUtils.js";
+import {
+  DEFAULT_SAFE_REDIRECT_PATH,
+  getTrustedRedirectOrigins,
+  resolveSafeRedirectTarget,
+} from "../../../app/utils/authRedirectGuard.js";
+import { getPortalBaseUrl, hasRoleAccess } from "../../../app/utils/roleUtils.js";
+
+const getTrustedRedirectOriginsForBrowser = () => {
+  const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
+  const portalUrls = ["ADMIN", "ORGANIZER"]
+    .map((portal) => {
+      try {
+        return getPortalBaseUrl(portal);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+
+  return getTrustedRedirectOrigins({ currentOrigin, portalUrls });
+};
 
 export const useAuthForm = (mode, redirectPath, allowedRoles) => {
   const dispatch = useDispatch();
@@ -36,22 +56,35 @@ export const useAuthForm = (mode, redirectPath, allowedRoles) => {
       }
 
       if (allowedRoles && Array.isArray(allowedRoles)) {
-        const normalizedUserRole = normalizeRole(user?.role);
-        const normalizedAllowedRoles = allowedRoles.map((role) => normalizeRole(role));
-
-        if (!normalizedAllowedRoles.includes(normalizedUserRole)) {
+        if (!allowedRoles.some((role) => hasRoleAccess(user, role))) {
           await dispatch(logoutUser()).unwrap();
           throw new Error("Your account type is not authorized to log in here.");
         }
       }
 
       if (redirectPath) {
-        if (typeof window !== "undefined") {
-          window.location.replace(redirectPath);
+        const trustedOrigins = getTrustedRedirectOriginsForBrowser();
+        const safeRedirectTarget = resolveSafeRedirectTarget(redirectPath, {
+          currentOrigin: typeof window !== "undefined" ? window.location.origin : "",
+          trustedOrigins,
+        });
+
+        if (!safeRedirectTarget) {
+          navigate(DEFAULT_SAFE_REDIRECT_PATH, { replace: true });
           return;
         }
 
-        navigate(redirectPath, { replace: true });
+        if (mode === "login" && safeRedirectTarget === DEFAULT_SAFE_REDIRECT_PATH) {
+          navigate(safeRedirectTarget, { replace: true });
+          return;
+        }
+
+        if (typeof window !== "undefined" && /^https?:\/\//i.test(safeRedirectTarget)) {
+          window.location.replace(safeRedirectTarget);
+          return;
+        }
+
+        navigate(safeRedirectTarget, { replace: true });
       }
     } catch (requestError) {
       // Safely extract error message regardless of object or string payload

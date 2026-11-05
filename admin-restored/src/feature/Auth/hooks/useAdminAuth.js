@@ -1,81 +1,40 @@
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useSyncExternalStore,
+} from "react";
 
 import { getCurrentAdmin, loginAdmin, logoutAdmin } from "../api/authApi.js";
-import { isAdminUser } from "../../../utils/adminAuth.js";
+import { createAdminAuthStore } from "../state/adminAuthStore.js";
 
-export const useAdminAuth = () => {
-  const navigate = useNavigate();
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+const AdminAuthContext = createContext(null);
+const adminAuthStore = createAdminAuthStore({ getCurrentAdmin, loginAdmin, logoutAdmin });
 
-  const refreshUser = useCallback(async () => {
-    try {
-      const currentUser = await getCurrentAdmin();
-
-      if (!currentUser || !isAdminUser(currentUser)) {
-        setUser(null);
-        navigate("/admin/login", { replace: true });
-        return null;
-      }
-
-      setUser(currentUser);
-      return currentUser;
-    } catch (err) {
-      setUser(null);
-      navigate("/admin/login", { replace: true });
-      return null;
-    }
-  }, [navigate]);
-
+export const AdminAuthProvider = ({ children }) => {
   useEffect(() => {
-    let active = true;
-
-    const loadUser = async () => {
-      setLoading(true);
-      const result = await refreshUser();
-      if (active && result) {
-        setUser(result);
-      }
-      if (active) {
-        setLoading(false);
-      }
-    };
-
-    loadUser();
-
-    return () => {
-      active = false;
-    };
-  }, [refreshUser]);
-
-  const login = useCallback(async (form) => {
-    setError("");
-    try {
-      await loginAdmin(form);
-      const currentUser = await refreshUser();
-      return currentUser;
-    } catch (err) {
-      setUser(null);
-      setError(err.message || "Invalid admin credentials");
-      throw err;
-    }
-  }, [refreshUser]);
-
-  const logout = useCallback(async () => {
-    await logoutAdmin();
-    setUser(null);
-    window.location.href = "/admin/login";
+    void adminAuthStore.bootstrap();
   }, []);
 
+  return createElement(AdminAuthContext.Provider, { value: adminAuthStore }, children);
+};
+
+export const useAdminAuth = ({ skipRefresh = false } = {}) => {
+  const store = useContext(AdminAuthContext);
+  if (!store) {
+    throw new Error("useAdminAuth must be used within AdminAuthProvider.");
+  }
+
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+
   return {
-    user,
-    loading,
-    error,
-    setError,
-    login,
-    logout,
-    refreshUser,
+    ...state,
+    setError: store.setError,
+    login: store.login,
+    logout: store.logout,
+    refreshUser: (options = {}) => store.refreshUser({
+      skipAuthRefresh: options.skipAuthRefresh ?? skipRefresh,
+    }),
   };
 };

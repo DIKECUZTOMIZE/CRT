@@ -16,8 +16,6 @@ const UserLogin = ({ onClose }) => {
         setShowForgotPassword,
         resetEmail,
         setResetEmail,
-        registeredEmails,
-        isLoadingRegisteredEmails,
         resetOtp,
         setResetOtp,
         resetPassword,
@@ -126,41 +124,21 @@ const UserLogin = ({ onClose }) => {
                                     </button>
                                 </div>
 
-                                {registeredEmails.length > 0 ? (
-                                    <label className="block text-sm font-medium text-slate-300">
-                                        Select email
-                                        <select
-                                            value={resetEmail || formData.email || ""}
-                                            onChange={(event) => setResetEmail(event.target.value)}
-                                            className="mt-2 h-11 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-slate-100 outline-none transition focus:border-emerald-500"
-                                        >
-                                            <option value="">Choose a registered email</option>
-                                            {registeredEmails.map((email) => (
-                                                <option key={email} value={email}>{email}</option>
-                                            ))}
-                                        </select>
-                                    </label>
-                                ) : (
-                                    <label className="block text-sm font-medium text-slate-300">
-                                        Email
-                                        <input
-                                            type="email"
-                                            value={resetEmail || formData.email}
-                                            onChange={(event) => setResetEmail(event.target.value)}
-                                            placeholder="name@example.com"
-                                            className="mt-2 h-11 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-slate-100 placeholder:text-slate-400 outline-none transition focus:border-emerald-500"
-                                        />
-                                    </label>
-                                )}
-
-                                {isLoadingRegisteredEmails && (
-                                    <p className="text-xs text-slate-400">Loading emails...</p>
-                                )}
+                                <label className="block text-sm font-medium text-slate-300">
+                                    Email
+                                    <input
+                                        type="email"
+                                        value={resetEmail || formData.email}
+                                        onChange={(event) => setResetEmail(event.target.value)}
+                                        placeholder="name@example.com"
+                                        className="mt-2 h-11 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-slate-100 placeholder:text-slate-400 outline-none transition focus:border-emerald-500"
+                                    />
+                                </label>
 
                                 {resetStatus !== "done" && (
                                     <>
                                         <label className="block text-sm font-medium text-slate-300">
-                                            OTP
+                                            If you received a code, enter it here
                                             <input
                                                 type="text"
                                                 inputMode="numeric"
@@ -195,7 +173,7 @@ const UserLogin = ({ onClose }) => {
                                 )}
 
                                 {resetStatus === "otp-sent" && !otpCountdown.isExpired && (
-                                    <p className="text-xs font-medium text-emerald-300">OTP expires in {otpCountdown.text}</p>
+                                    <p className="text-xs font-medium text-emerald-300">If received, the code expires in {otpCountdown.text}</p>
                                 )}
 
                                 {resetMessage && (

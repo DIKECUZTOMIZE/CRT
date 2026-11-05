@@ -13,7 +13,6 @@ import {
     registerOrganizerController,
     toggleSavedEventController,
     updateCurrentUserController,
-    getRegisteredEmailsController,
     requestPasswordResetController,
     resetPasswordWithOtpController,
 } from "./auth.controller.js";
@@ -62,11 +61,6 @@ authRouter.post(
  * @public
  */
 authRouter.post("/login", validate(loginSchema), asyncHandle(loginUserController));
-
-authRouter.get(
-    "/password-reset/emails",
-    asyncHandle(getRegisteredEmailsController)
-);
 
 authRouter.post(
     "/password-reset/request",
@@ -129,5 +123,5 @@ authRouter.post(
     authMiddleware,
     asyncHandle(toggleSavedEventController)
 );
-
+  console.log("admin data");
 export default authRouter;

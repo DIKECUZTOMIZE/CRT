@@ -1,18 +1,17 @@
-import test, { mock } from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
   createPasswordResetOtp,
   verifyPasswordResetOtp,
   isPasswordResetEmailConfigured,
-  getRegisteredEmailsService,
   resetPasswordWithOtpService,
 } from '../src/module/auth/auth.service.js';
 import * as userDao from '../src/dao/user.dao.js';
 import * as sessionDao from '../src/dao/session.dao.js';
 import { passwordResetConfirmSchema } from '../src/schema/auth.schema.js';
 import { getOtpCountdown } from '../../User/src/shared/utils/passwordResetTimer.js';
-import UserModel from '../src/model/user.model.js';
+import authRouter from '../src/module/auth/auth.routes.js';
 
 test('getOtpCountdown formats expiry while the OTP is still valid and marks expired state after timeout', () => {
   const validState = getOtpCountdown(Date.now() + 65000);
@@ -84,31 +83,89 @@ test('resetPasswordWithOtpService rejects reusing the current password', async (
   );
 });
 
-test('requestPasswordResetService falls back to direct SMTP send when queueing fails', async () => {
-  const originalFindOne = UserModel.findOne;
-  UserModel.findOne = () => ({
-    lean: async () => ({ email: 'user@example.com' }),
+test('password reset request returns the same generic response for registered and unknown emails', async () => {
+  const { requestPasswordResetService } = await import('../src/module/auth/auth.service.js');
+  const responses = [];
+  let queuedEmail = null;
+  let otpCreated = false;
+
+  responses.push(await requestPasswordResetService('known@example.com', {
+    findUserByEmailFn: async () => ({ email: 'known@example.com' }),
+    createPasswordResetOtpFn: () => {
+      otpCreated = true;
+      return { otp: '123456', expiresAt: Date.now() + 5 * 60 * 1000 };
+    },
+    enqueuePasswordResetEmailFn: async (email) => {
+      queuedEmail = email;
+    },
+  }));
+  responses.push(await requestPasswordResetService('unknown@example.com', {
+    findUserByEmailFn: async () => null,
+    createPasswordResetOtpFn: () => {
+      throw new Error('OTP generation must be skipped for unknown emails');
+    },
+    enqueuePasswordResetEmailFn: async () => {
+      throw new Error('Email must not be queued for unknown emails');
+    },
+  }));
+
+  const expectedResponse = {
+    message: 'If an account exists for this email, you may receive password reset instructions.',
+  };
+  assert.deepEqual(responses, [expectedResponse, expectedResponse]);
+  assert.equal(queuedEmail, 'known@example.com');
+  assert.equal(otpCreated, true);
+  assert.equal('otpSent' in responses[0], false);
+  assert.equal('email' in responses[0], false);
+});
+
+test('password reset request returns the generic response after queue failure and SMTP fallback', async (t) => {
+  const { requestPasswordResetService } = await import('../src/module/auth/auth.service.js');
+  const queueLog = t.mock.method(console, 'warn', () => {});
+  const queueCalls = [];
+  const smtpCalls = [];
+
+  const result = await requestPasswordResetService('known@example.com', {
+    findUserByEmailFn: async () => ({ email: 'known@example.com' }),
+    createPasswordResetOtpFn: () => ({ otp: '123456', expiresAt: Date.now() + 5 * 60 * 1000 }),
+    enqueuePasswordResetEmailFn: async (...args) => {
+      queueCalls.push(args);
+      throw new Error('Queue unavailable');
+    },
+    sendPasswordResetEmailFn: async (...args) => {
+      smtpCalls.push(args);
+    },
   });
 
-  const directCalls = [];
+  assert.deepEqual(result, {
+    message: 'If an account exists for this email, you may receive password reset instructions.',
+  });
+  assert.deepEqual(queueCalls, [['known@example.com', '123456']]);
+  assert.deepEqual(smtpCalls, [['known@example.com', '123456']]);
+  assert.equal(queueLog.mock.callCount(), 1);
+});
 
-  try {
-    const { requestPasswordResetService } = await import('../src/module/auth/auth.service.js');
-    const result = await requestPasswordResetService('user@example.com', {
-      enqueuePasswordResetEmailFn: async () => {
-        throw new Error('Redis unavailable');
-      },
-      sendPasswordResetEmailFn: async (...args) => {
-        directCalls.push(args);
-        return { devMode: false, otp: '123456' };
-      },
-    });
+test('password reset request returns the generic response and logs SMTP failure', async (t) => {
+  const { requestPasswordResetService } = await import('../src/module/auth/auth.service.js');
+  const queueLog = t.mock.method(console, 'warn', () => {});
+  const smtpLog = t.mock.method(console, 'error', () => {});
 
-    assert.equal(result.otpSent, true);
-    assert.equal(directCalls.length, 1);
-  } finally {
-    UserModel.findOne = originalFindOne;
-  }
+  const result = await requestPasswordResetService('known@example.com', {
+    findUserByEmailFn: async () => ({ email: 'known@example.com' }),
+    createPasswordResetOtpFn: () => ({ otp: '123456', expiresAt: Date.now() + 5 * 60 * 1000 }),
+    enqueuePasswordResetEmailFn: async () => {
+      throw new Error('Queue unavailable');
+    },
+    sendPasswordResetEmailFn: async () => {
+      throw new Error('SMTP unavailable');
+    },
+  });
+
+  assert.deepEqual(result, {
+    message: 'If an account exists for this email, you may receive password reset instructions.',
+  });
+  assert.equal(queueLog.mock.callCount(), 1);
+  assert.equal(smtpLog.mock.callCount(), 1);
 });
 
 test('placeholder Gmail SMTP config is treated as unconfigured', () => {
@@ -123,28 +180,10 @@ test('placeholder Gmail SMTP config is treated as unconfigured', () => {
   );
 });
 
-test('getRegisteredEmailsService returns only user emails', async () => {
-  const originalFind = UserModel.find;
-  UserModel.find = (filter) => {
-    assert.deepEqual(filter, { role: 'USER' });
+test('auth router does not expose a registered-email listing endpoint', () => {
+  const registeredEmailsRoute = authRouter.stack.find(({ route }) =>
+    route?.path === '/password-reset/emails' && route.methods.get
+  );
 
-    return {
-      sort: () => ({
-        lean: async () => [
-          { email: 'admin@crt.com' },
-          { email: 'organizer@crt.com' },
-          { email: 'user@example.com' },
-          { email: 'user@example.com' },
-          { email: 'Another@Example.com' },
-        ].filter((user) => user.email === 'user@example.com' || user.email === 'Another@Example.com'),
-      }),
-    };
-  };
-
-  try {
-    const result = await getRegisteredEmailsService();
-    assert.deepEqual(result.emails, ['user@example.com', 'another@example.com']);
-  } finally {
-    UserModel.find = originalFind;
-  }
+  assert.equal(registeredEmailsRoute, undefined);
 });

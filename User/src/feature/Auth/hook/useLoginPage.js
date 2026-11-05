@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { getRegisteredEmails, requestPasswordReset, resetPasswordWithOtp } from "../api/auth.api.js";
+import { requestPasswordReset, resetPasswordWithOtp } from "../api/auth.api.js";
 import { getOtpCountdown } from "../../../shared/utils/passwordResetTimer.js";
 import { useAuthForm } from "./useAuthForm.jsx";
 
@@ -14,8 +14,6 @@ export const useLoginPage = ({
   const [formData, setFormData] = useState({ email: "", password: "" });
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
-  const [registeredEmails, setRegisteredEmails] = useState([]);
-  const [isLoadingRegisteredEmails, setIsLoadingRegisteredEmails] = useState(false);
   const [resetOtp, setResetOtp] = useState("");
   const [resetPassword, setResetPassword] = useState("");
   const [resetConfirmPassword, setResetConfirmPassword] = useState("");
@@ -71,28 +69,7 @@ export const useLoginPage = ({
     setFormData((current) => ({ ...current, [name]: value }));
   };
 
-  const loadRegisteredEmails = async () => {
-    if (registeredEmails.length > 0) {
-      return;
-    }
-
-    try {
-      setIsLoadingRegisteredEmails(true);
-      const response = await getRegisteredEmails();
-      const emails = Array.isArray(response?.emails) ? response.emails : [];
-      setRegisteredEmails(emails);
-
-      if (emails.length > 0 && !resetEmail) {
-        setResetEmail(formData.email || emails[0]);
-      }
-    } catch {
-      setRegisteredEmails([]);
-    } finally {
-      setIsLoadingRegisteredEmails(false);
-    }
-  };
-
-  const handleForgotPasswordToggle = async () => {
+  const handleForgotPasswordToggle = () => {
     const next = !showForgotPassword;
     setShowForgotPassword(next);
     setResetMessage("");
@@ -102,10 +79,6 @@ export const useLoginPage = ({
     setResetStatus("idle");
     setOtpExpiresAt(null);
     setResetEmail(formData.email || "");
-
-    if (next) {
-      await loadRegisteredEmails();
-    }
   };
 
   const resetRequestButtonLabel = useMemo(() => {
@@ -117,18 +90,21 @@ export const useLoginPage = ({
     const email = (resetEmail || formData.email || "").trim().toLowerCase();
 
     if (!email) {
-      setResetMessage("Please select your registered email first.");
+      setResetMessage("Please enter your email first.");
       return;
     }
 
     try {
       setIsResetSubmitting(true);
-      setResetMessage("Sending OTP to your selected email...");
+      setResetMessage("Submitting your password reset request...");
 
       const response = await requestPasswordReset({ email });
       setResetStatus("otp-sent");
       setOtpExpiresAt(Number(response?.expiresAt ?? Date.now() + 5 * 60 * 1000));
-      setResetMessage("OTP sent to your email. Check your inbox and spam folder, then enter the code below.");
+      setResetMessage(
+        response?.message ||
+          "If an account exists for this email, you may receive password reset instructions.",
+      );
 
       window.requestAnimationFrame(() => {
         forgotPasswordRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -225,8 +201,6 @@ export const useLoginPage = ({
     setShowForgotPassword,
     resetEmail,
     setResetEmail,
-    registeredEmails,
-    isLoadingRegisteredEmails,
     resetOtp,
     setResetOtp,
     resetPassword,

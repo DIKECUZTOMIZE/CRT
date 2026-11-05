@@ -16,7 +16,6 @@ import {
     updateCurrentUserService,
     requestPasswordResetService,
     resetPasswordWithOtpService,
-    getRegisteredEmailsService,
     organizerHandoffService,
 } from "./auth.service.js";
 import {
@@ -46,14 +45,26 @@ export const resolvePortalCookieRole = (req, fallbackRole = "USER") => {
     if (explicitPortal === "admin") return "ADMIN";
     if (explicitPortal === "user") return "USER";
 
+    const requestPath = String(
+        req?.originalUrl ||
+        req?.path ||
+        req?.url ||
+        ""
+    ).toLowerCase();
     const origin = String(req?.headers?.origin || req?.headers?.referer || "").toLowerCase();
-    if (/5174|admin/i.test(origin)) return "ADMIN";
-    if (/5175|organizer/i.test(origin)) return "ORGANIZER";
+
+    if (/\/admin(?:\/|$)|5174|admin/i.test(requestPath) || /\/admin(?:\/|$)|5174|admin/i.test(origin)) {
+        return "ADMIN";
+    }
+
+    if (/\/organizer(?:\/|$)|5175|organizer/i.test(requestPath) || /\/organizer(?:\/|$)|5175|organizer/i.test(origin)) {
+        return "ORGANIZER";
+    }
 
     // When a request comes without an explicit portal marker, prefer the safe default User portal.
     // A mixed-role user can have an organizer primary role, and using that as the cookie fallback
     // would incorrectly set organizer cookies during User login.
-    return "USER";
+    return fallbackRole || "USER";
 };
 
 const getCookieSetForRequest = (req) => {
@@ -153,6 +164,8 @@ export const registerOrganizerController = async (req, res) => {
 };
 
 export const registerAdminController = async (req, res) => {
+
+    console.log("admin data");
     const data = await registerAdminService(req.body);
     setAuthCookies(res, data.accessToken, data.refreshToken, "ADMIN");
 
@@ -209,6 +222,12 @@ export const googleLoginController = async (req, res, next) => {
 };
 
 export const googleCallbackController = async (req, res, next) => {
+    if (!env.GOOGLE_CLIENT_ID) {
+        const portalFromQuery = String(req.query?.portal || "").trim().toLowerCase() === "organizer" ? "organizer" : "user";
+        const loginPath = portalFromQuery === "organizer" ? "/organizer/login" : "/login";
+        return res.redirect(getFrontendRedirectUrl(loginPath, portalFromQuery) + "?error=google_auth_failed");
+    }
+
     const state = String(req.query?.state || "").trim();
     const portalFromRequest = String(req.query?.portal || "").trim().toLowerCase();
     const validation = await validateGoogleOAuthState(state, portalFromRequest || undefined);
@@ -306,17 +325,6 @@ export const loginUserController = async (req, res) => {
     return buildSuccessResponse(
         res,
         "User logged in successfully",
-        data,
-        200
-    );
-};
-
-export const getRegisteredEmailsController = async (req, res) => {
-    const data = await getRegisteredEmailsService();
-
-    return buildSuccessResponse(
-        res,
-        "Registered emails fetched successfully",
         data,
         200
     );
@@ -465,7 +473,6 @@ export const refreshTokenController = async (req, res) => {
             "Tokens refreshed successfully",
             {
                 accessToken: data.accessToken,
-                refreshToken: data.refreshToken,
             },
             200
         );

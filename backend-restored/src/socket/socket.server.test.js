@@ -18,14 +18,18 @@ const closeHttpServer = async (server) => {
 };
 
 test('anonymous clients can connect without auth and public pages do not get rejected', async () => {
-  const httpServer = createServer();
-  const io = setupSocket(httpServer);
+  let httpServer;
+  let io;
+  let anonymousClient;
+  let testFailed = false;
 
   try {
+    httpServer = createServer();
+    io = setupSocket(httpServer);
     await new Promise((resolve) => httpServer.listen(0, resolve));
     const port = httpServer.address().port;
 
-    const anonymousClient = Client(`http://localhost:${port}`, {
+    anonymousClient = Client(`http://localhost:${port}`, {
       transports: ['websocket'],
       forceNew: true,
       reconnection: false,
@@ -39,25 +43,62 @@ test('anonymous clients can connect without auth and public pages do not get rej
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(io.sockets.adapter.rooms.has('user:public-user'), false);
 
-    anonymousClient.disconnect();
+  } catch (error) {
+    testFailed = true;
+    throw error;
   } finally {
-    if (io && typeof io.close === 'function') {
-      io.close();
+    const cleanupErrors = [];
+    for (const step of [
+      () => anonymousClient?.disconnect(),
+      () => anonymousClient?.close(),
+      async () => {
+        if (!io) {
+          return;
+        }
+        const wasListening = Boolean(httpServer?.listening);
+        await new Promise((resolve, reject) => {
+          io.close((error) => {
+            if (error && (wasListening || error.code !== 'ERR_SERVER_NOT_RUNNING')) {
+              reject(error);
+            } else {
+              resolve();
+            }
+          });
+        });
+      },
+      () => closeHttpServer(httpServer),
+    ]) {
+      try {
+        await step();
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
     }
-    await closeHttpServer(httpServer);
+    if (cleanupErrors.length) {
+      const cleanupError = new AggregateError(cleanupErrors, 'Anonymous socket test cleanup failed');
+      if (testFailed) {
+        console.error('Socket cleanup failed after the original test error:', cleanupError);
+      } else {
+        throw cleanupError;
+      }
+    }
   }
 });
 
 test('authenticated clients still join only their trusted room', async () => {
-  const httpServer = createServer();
-  const io = setupSocket(httpServer);
+  let httpServer;
+  let io;
+  let client;
+  let testFailed = false;
 
   try {
+    httpServer = createServer();
+    io = setupSocket(httpServer);
     await new Promise((resolve) => httpServer.listen(0, resolve));
     const port = httpServer.address().port;
     const authToken = generateAccessToken('room-user', 'USER', ['USER']);
 
-    const client = Client(`http://localhost:${port}`, {
+    client = Client(`http://localhost:${port}`, {
       transports: ['websocket'],
       forceNew: true,
       reconnection: false,
@@ -74,11 +115,44 @@ test('authenticated clients still join only their trusted room', async () => {
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(io.sockets.adapter.rooms.has('user:other-user'), false);
 
-    client.disconnect();
+  } catch (error) {
+    testFailed = true;
+    throw error;
   } finally {
-    if (io && typeof io.close === 'function') {
-      io.close();
+    const cleanupErrors = [];
+    for (const step of [
+      () => client?.disconnect(),
+      () => client?.close(),
+      async () => {
+        if (!io) {
+          return;
+        }
+        const wasListening = Boolean(httpServer?.listening);
+        await new Promise((resolve, reject) => {
+          io.close((error) => {
+            if (error && (wasListening || error.code !== 'ERR_SERVER_NOT_RUNNING')) {
+              reject(error);
+            } else {
+              resolve();
+            }
+          });
+        });
+      },
+      () => closeHttpServer(httpServer),
+    ]) {
+      try {
+        await step();
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
     }
-    await closeHttpServer(httpServer);
+    if (cleanupErrors.length) {
+      const cleanupError = new AggregateError(cleanupErrors, 'Authenticated socket test cleanup failed');
+      if (testFailed) {
+        console.error('Socket cleanup failed after the original test error:', cleanupError);
+      } else {
+        throw cleanupError;
+      }
+    }
   }
 });

@@ -16,6 +16,16 @@ const normalizeRoleList = (value) => {
   )];
 };
 
+const getConfiguredPortalUrl = (key) => {
+  const value = import.meta.env?.[key];
+  if (typeof value !== "string") {
+    return "";
+  }
+
+  const trimmedValue = value.trim();
+  return trimmedValue ? trimmedValue.replace(/\/$/, "") : "";
+};
+
 export const hasRoleAccess = (userLike, targetRole) => {
   const target = normalizeRole(targetRole);
   if (!target) return false;
@@ -43,9 +53,18 @@ export const getPortalBaseUrl = (portal) => {
     return "http://localhost:5173/profile";
   }
 
-  if (portal === "ADMIN") return "https://admin.crtcompete.com/admin/dashboard";
-  if (portal === "ORGANIZER") return "https://organizer.crtcompete.com/organizer/dashboard";
-  return "/profile";
+  const configuredPortalUrl = getConfiguredPortalUrl(
+    portal === "ADMIN" ? "VITE_ADMIN_URL" : "VITE_ORGANIZER_URL"
+  );
+
+  if (configuredPortalUrl) {
+    return configuredPortalUrl;
+  }
+
+  const missingKey = portal === "ADMIN" ? "VITE_ADMIN_URL" : "VITE_ORGANIZER_URL";
+  throw new Error(
+    `Missing ${missingKey} configuration for this deployment. Set the portal URL explicitly for production and preview environments.`
+  );
 };
 
 export const resolveRedirectTarget = (target) => {

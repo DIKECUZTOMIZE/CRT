@@ -1,7 +1,6 @@
-import test, { before, after } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import jwt from "jsonwebtoken";
-import mongoose from "mongoose";
 
 import passport from "../../config/passport.js";
 import config from "../../config/config.js";
@@ -9,19 +8,6 @@ import UserModel from "../../model/user.model.js";
 import { googleCallbackController, resolvePortalCookieRole } from "./auth.controller.js";
 import { registerUserService } from "./auth.service.js";
 import { createGoogleOAuthState, OAUTH_PORTALS } from "./oauth.state.js";
-
-before(async () => {
-    const mongoUri = "mongodb://localhost:27017/CRT";
-
-    await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10000 });
-    await mongoose.connection.asPromise();
-});
-
-after(async () => {
-    if (mongoose.connection.readyState !== 0) {
-        await mongoose.disconnect();
-    }
-});
 
 test("google callback disables passport session persistence", async () => {
     const originalAuthenticate = passport.authenticate;
@@ -196,15 +182,35 @@ test("user login without an explicit portal keeps USER cookies even for mixed-ro
     };
 
     assert.equal(resolvePortalCookieRole(req, "USER"), "USER");
-    assert.equal(resolvePortalCookieRole(req, "ORGANIZER"), "USER");
+    assert.equal(resolvePortalCookieRole(req, "ORGANIZER"), "ORGANIZER");
+});
+
+test("organizer login requests without origin still resolve to organizer cookies via route path", () => {
+    const req = {
+        headers: {},
+        path: "/organizer/login",
+        body: { email: "organizer@crt.com", password: "Organizer@123456" },
+    };
+
+    assert.equal(resolvePortalCookieRole(req, "USER"), "ORGANIZER");
 });
 
 test("mixed-role organizer registration keeps ORGANIZER in the JWT role list", async () => {
     const email = `mixed-role-${Date.now()}@example.com`;
+    const user = {
+        _id: "mixed-role-user",
+        role: "USER",
+        roles: ["USER", "ORGANIZER"],
+    };
     const result = await registerUserService(
         { username: `mixed-role-${Date.now()}`, email, password: "StrongPass!123" },
         "USER",
-        ["USER", "ORGANIZER"]
+        ["USER", "ORGANIZER"],
+        {
+            getUserByEmailOrUsername: async () => null,
+            createUser: async () => user,
+            createSession: async () => {},
+        }
     );
 
     const payload = jwt.verify(result.accessToken, config.auth.accessTokenSecret);

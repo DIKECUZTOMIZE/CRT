@@ -1,23 +1,34 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'vitest';
+import { vi } from 'vitest';
 
 import {
   getRoleHomePath,
   resolveRedirectTarget,
 } from './roleUtils.js';
 
+beforeEach(() => {
+  vi.stubEnv('VITE_API_URL', 'https://api.crtcompete.com');
+  vi.stubEnv('VITE_ADMIN_URL', 'https://admin.crtcompete.com/admin/dashboard');
+  vi.stubEnv('VITE_ORGANIZER_URL', 'https://organizer.crtcompete.com/organizer/dashboard');
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 test('user role resolves to internal login path', () => {
   assert.equal(getRoleHomePath('USER'), '/profile');
 });
 
-test('organizer role resolves to the production organizer dashboard URL', () => {
+test('organizer role resolves to the configured organizer dashboard URL', () => {
   assert.equal(
     getRoleHomePath('ORGANIZER'),
     'https://organizer.crtcompete.com/organizer/dashboard'
   );
 });
 
-test('admin role resolves to the production admin dashboard URL', () => {
+test('admin role resolves to the configured admin dashboard URL', () => {
   assert.equal(
     getRoleHomePath('ADMIN'),
     'https://admin.crtcompete.com/admin/dashboard'

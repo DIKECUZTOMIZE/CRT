@@ -30,17 +30,18 @@ const getCookieValue = (req, cookieName) => {
 
 const getExpectedRoleFromRequest = (req) => {
     const origin = String(req.headers?.origin || req.headers?.referer || "").toLowerCase();
+    const requestPath = String(req.originalUrl || req.path || req.url || "").toLowerCase();
 
-    if (!origin) {
-        return null;
-    }
-
-    if (/5174|admin/i.test(origin)) {
+    if (/\/admin(?:\/|$)|5174|admin/i.test(requestPath) || /\/admin(?:\/|$)|5174|admin/i.test(origin)) {
         return "ADMIN";
     }
 
-    if (/5175|organizer/i.test(origin)) {
+    if (/\/organizer(?:\/|$)|5175|organizer/i.test(requestPath) || /\/organizer(?:\/|$)|5175|organizer/i.test(origin)) {
         return "ORGANIZER";
+    }
+
+    if (!origin && !requestPath) {
+        return null;
     }
 
     return "USER";

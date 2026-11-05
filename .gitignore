@@ -46,3 +46,9 @@ backend-restored/uploads/*
 .tmp.out
 .vercel
 .env*
+!.env.live-test.example
+!.env.monitoring.example
+/User/cookie.txt
+/User/cookies.txt
+/case2-fresh.jar
+/backups/mongodb/

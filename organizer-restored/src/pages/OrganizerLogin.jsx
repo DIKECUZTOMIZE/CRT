@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { API_BASE_URL } from "../app/config/axios.js";
 import { loginUser } from "../feature/Auth/state/auth.slice.js";
 import { isOrganizerRole } from "../app/utils/roleUtils.js";
-import { getRegisteredEmails, requestPasswordReset, resetPasswordWithOtp } from "../feature/Auth/api/auth.api.js";
+import { requestPasswordReset, resetPasswordWithOtp } from "../feature/Auth/api/auth.api.js";
 import { getOtpCountdown } from "../shared/utils/passwordResetTimer.js";
 
 const OrganizerLogin = () => {
@@ -21,8 +21,6 @@ const OrganizerLogin = () => {
   const [loading, setLoading] = useState(false);
   const [showForgotPassword, setShowForgotPassword] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
-  const [registeredEmails, setRegisteredEmails] = useState([]);
-  const [isLoadingRegisteredEmails, setIsLoadingRegisteredEmails] = useState(false);
   const [resetOtp, setResetOtp] = useState("");
   const [resetPassword, setResetPassword] = useState("");
   const [resetConfirmPassword, setResetConfirmPassword] = useState("");
@@ -83,28 +81,7 @@ const OrganizerLogin = () => {
     }, 150);
   };
 
-  const loadRegisteredEmails = async () => {
-    if (registeredEmails.length > 0) {
-      return;
-    }
-
-    try {
-      setIsLoadingRegisteredEmails(true);
-      const response = await getRegisteredEmails();
-      const emails = Array.isArray(response?.emails) ? response.emails : [];
-      setRegisteredEmails(emails);
-
-      if (emails.length > 0 && !resetEmail) {
-        setResetEmail(form.email || emails[0]);
-      }
-    } catch {
-      setRegisteredEmails([]);
-    } finally {
-      setIsLoadingRegisteredEmails(false);
-    }
-  };
-
-  const handleForgotPasswordToggle = async () => {
+  const handleForgotPasswordToggle = () => {
     const next = !showForgotPassword;
     setShowForgotPassword(next);
     setResetMessage("");
@@ -117,30 +94,29 @@ const OrganizerLogin = () => {
     setOtpExpiresAt(null);
     setResetEmail(form.email || "");
     lastRequestedResetEmailRef.current = "";
-
-    if (next) {
-      await loadRegisteredEmails();
-    }
   };
 
   const handleRequestOtp = async () => {
     const email = (resetEmail || form.email || "").trim().toLowerCase();
 
     if (!email) {
-      setResetMessage("Please select your registered email first.");
+      setResetMessage("Please enter your email first.");
       return;
     }
 
     try {
       setIsResetSubmitting(true);
-      setResetMessage("Sending OTP to your selected email...");
+      setResetMessage("Submitting your password reset request...");
 
       const response = await requestPasswordReset({ email });
       lastRequestedResetEmailRef.current = email;
       setResetStatus("otp-sent");
       setOtpExpiresAt(Number(response?.expiresAt ?? Date.now() + 5 * 60 * 1000));
 
-      setResetMessage("OTP sent to your email. Check your inbox and spam folder, then enter the code below.");
+      setResetMessage(
+        response?.message ||
+          "If an account exists for this email, you may receive password reset instructions.",
+      );
     } catch (requestError) {
       setResetStatus("idle");
       setResetMessage(requestError?.message || "Unable to send reset OTP.");
@@ -252,7 +228,7 @@ const OrganizerLogin = () => {
     setLoading(true);
 
     try {
-      const user = await dispatch(loginUser({ email, password })).unwrap();
+      const user = await dispatch(loginUser({ email, password, portal: "organizer" })).unwrap();
 
       if (!user || !isOrganizerRole(user)) {
         throw new Error("This account does not have organizer access");
@@ -382,43 +358,22 @@ const OrganizerLogin = () => {
                     </button>
                   </div>
 
-                  {registeredEmails.length > 0 ? (
-                    <label className="block text-sm font-medium text-slate-300">
-                      Select email
-                      <select
-                        value={resetEmail || form.email || ""}
-                        onChange={(event) => setResetEmail(event.target.value)}
-                        onFocus={handleMobileFieldFocus}
-                        className="mt-2 h-12 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-white outline-none transition focus:border-emerald-500"
-                      >
-                        <option value="">Choose a registered email</option>
-                        {registeredEmails.map((email) => (
-                          <option key={email} value={email}>{email}</option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : (
-                    <label className="block text-sm font-medium text-slate-300">
-                      Email
-                      <input
-                        type="email"
-                        value={resetEmail || form.email}
-                        onChange={(event) => setResetEmail(event.target.value)}
-                        onFocus={handleMobileFieldFocus}
-                        placeholder="you@example.com"
-                        className="mt-2 h-12 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-white outline-none transition focus:border-emerald-500"
-                      />
-                    </label>
-                  )}
-
-                  {isLoadingRegisteredEmails && (
-                    <p className="text-xs text-slate-400">Loading emails...</p>
-                  )}
+                  <label className="block text-sm font-medium text-slate-300">
+                    Email
+                    <input
+                      type="email"
+                      value={resetEmail || form.email}
+                      onChange={(event) => setResetEmail(event.target.value)}
+                      onFocus={handleMobileFieldFocus}
+                      placeholder="you@example.com"
+                      className="mt-2 h-12 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-white outline-none transition focus:border-emerald-500"
+                    />
+                  </label>
 
                   {resetStatus !== "done" && (
                     <>
                       <label className="block text-sm font-medium text-slate-300">
-                        OTP
+                        If you received a code, enter it here
                         <input
                           type="text"
                           inputMode="numeric"
@@ -480,7 +435,7 @@ const OrganizerLogin = () => {
                   )}
 
                   {resetStatus === "otp-sent" && otpExpiresAt && !getOtpCountdown(otpExpiresAt).isExpired && (
-                    <p className="text-xs font-medium text-emerald-300">OTP expires in {otpCountdown.text}</p>
+                    <p className="text-xs font-medium text-emerald-300">If received, the code expires in {otpCountdown.text}</p>
                   )}
 
                   {resetMessage && (

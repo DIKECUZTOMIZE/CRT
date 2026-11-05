@@ -1,24 +1,38 @@
 import axios from "axios";
 
-const PROD_API_BASE_URL = "https://api.crtcompete.com";
+const LOCAL_API_BASE_URL = "http://localhost:3000";
 
-const defaultApiBaseUrl = (() => {
+const getConfiguredEnvValue = (key) => {
+    const value = import.meta.env?.[key];
+    if (typeof value !== "string") {
+        return "";
+    }
+
+    return value.trim().replace(/\/$/, "");
+};
+
+const resolveApiBaseUrl = () => {
+    const configuredApiBaseUrl = getConfiguredEnvValue("VITE_API_URL");
+    if (configuredApiBaseUrl) {
+        return configuredApiBaseUrl;
+    }
+
     if (typeof window !== "undefined") {
         const hostname = window.location.hostname || "";
         const isLocalhost = ["localhost", "127.0.0.1"].includes(hostname);
 
         if (isLocalhost) {
-            const origin = window.location.origin || "http://localhost:3000";
+            const origin = window.location.origin || LOCAL_API_BASE_URL;
             return origin.replace(/:\d+$/, ":3000");
         }
     }
 
-    return PROD_API_BASE_URL;
-})();
+    throw new Error(
+        "Missing VITE_API_URL configuration for this deployment. Set the API base URL explicitly for production and preview environments."
+    );
+};
 
-export const API_BASE_URL = (
-    import.meta.env.VITE_API_URL || defaultApiBaseUrl
-).replace(/\/$/, "");
+export const API_BASE_URL = resolveApiBaseUrl();
 
 export const API_ENDPOINTS = Object.freeze({
     login: "/api/auth/login",
@@ -27,7 +41,6 @@ export const API_ENDPOINTS = Object.freeze({
     refresh: "/api/auth/refresh-token",
     logout: "/api/auth/logout",
     organizerHandoff: "/api/auth/organizer-handoff",
-    registeredEmails: "/api/auth/password-reset/emails",
     requestPasswordReset: "/api/auth/password-reset/request",
     resetPasswordWithOtp: "/api/auth/password-reset/confirm",
     currentUser: "/api/auth/current-user",

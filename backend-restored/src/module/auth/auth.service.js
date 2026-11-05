@@ -16,6 +16,8 @@ import { enqueuePasswordResetEmail } from "./auth.queue.js";
 
 const passwordResetOtpMap = new Map();
 const strongPasswordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,128}$/;
+const PASSWORD_RESET_REQUEST_MESSAGE =
+    "If an account exists for this email, you may receive password reset instructions.";
 
 const isStrongPassword = (value) => typeof value === "string" && strongPasswordRegex.test(value.trim());
 
@@ -139,43 +141,28 @@ export const verifyPasswordResetOtp = (email, otp, existingEntry = null) => {
     return { valid: true, reason: "OTP verified" };
 };
 
-export const getRegisteredEmailsService = async () => {
-    const users = await UserModel.find({ role: ROLES.USER }, { email: 1, _id: 0 })
-        .sort({ email: 1 })
-        .lean();
-
-    const emails = [...new Set(
-        users
-            .map((user) => String(user?.email || "").trim().toLowerCase())
-            .filter(Boolean)
-    )];
-
-    return {
-        emails,
-    };
-};
-
 export const requestPasswordResetService = async (email, dependencies = {}) => {
     const normalizedEmail = String(email || "").trim().toLowerCase();
     const {
         enqueuePasswordResetEmailFn = enqueuePasswordResetEmail,
         sendPasswordResetEmailFn = sendPasswordResetEmail,
+        findUserByEmailFn = (normalized) => UserModel.findOne({ email: normalized }).lean(),
+        createPasswordResetOtpFn = createPasswordResetOtp,
     } = dependencies;
 
     if (!normalizedEmail) {
         throw new AppError("Email is required", 400);
     }
 
-    const user = await UserModel.findOne({ email: normalizedEmail }).lean();
+    const user = await findUserByEmailFn(normalizedEmail);
 
     if (!user) {
         return {
-            message: "If this email is registered, an OTP has been sent.",
-            otpSent: false,
+            message: PASSWORD_RESET_REQUEST_MESSAGE,
         };
     }
 
-    const { otp, expiresAt } = createPasswordResetOtp(normalizedEmail);
+    const { otp } = createPasswordResetOtpFn(normalizedEmail);
 
     try {
         if (env.NODE_ENV === "development") {
@@ -190,15 +177,11 @@ export const requestPasswordResetService = async (email, dependencies = {}) => {
             await sendPasswordResetEmailFn(normalizedEmail, otp);
         } catch (smtpError) {
             console.error(`Direct password reset email failed for ${normalizedEmail}`, smtpError);
-            throw new AppError("Unable to send password reset OTP at the moment. Please try again later.", 503);
         }
     }
 
     return {
-        message: "If this email is registered, an OTP has been sent.",
-        otpSent: true,
-        expiresAt,
-        email: normalizedEmail,
+        message: PASSWORD_RESET_REQUEST_MESSAGE,
     };
 };
 
@@ -257,19 +240,25 @@ export const resetPasswordWithOtpService = async (
 export const registerUserService = async (
     { username, email, password },
     role = ROLES.USER,
-    roles = []
+    roles = [],
+    dependencies = {}
 ) => {
     const normalizedUsername = String(username ?? "").trim();
     const normalizedEmail = String(email ?? "").trim().toLowerCase();
+    const {
+        getUserByEmailOrUsername = userDao.getUserByEmailOrUsername,
+        createUser = userDao.createUser,
+        createSession = sessionDao.createSession,
+    } = dependencies;
 
     const isUserExists =
-        await userDao.getUserByEmailOrUsername({ email: normalizedEmail, username: normalizedUsername });
+        await getUserByEmailOrUsername({ email: normalizedEmail, username: normalizedUsername });
 
     if (isUserExists) {
         throw new AppError("User already exists", 409);
     }
 
-    const user = await userDao.createUser({
+    const user = await createUser({
         username: normalizedUsername,
         email: normalizedEmail,
         password,
@@ -284,7 +273,7 @@ export const registerUserService = async (
 
     const refreshToken = token.generateRefreshToken(user._id, user.role || role || ROLES.USER, normalizedRoles);
 
-    await sessionDao.createSession({
+    await createSession({
         userId: user._id,
         refreshToken,
     });
@@ -426,6 +415,10 @@ export const refreshService = async (refreshToken) => {
 
         if (!session) {
             throw new UnauthorizedError("Session not found");
+        }
+
+        if (session.expiresAt <= new Date()) {
+            throw new UnauthorizedError("Session expired");
         }
 
         const isRefreshTokenValid =

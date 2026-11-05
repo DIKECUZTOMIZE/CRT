@@ -1,4 +1,18 @@
-export const SITE_URL = String(import.meta.env.VITE_SITE_URL || "https://yourdomain.com").replace(/\/$/, "");
+const getSafeSiteUrl = () => {
+  const configuredSiteUrl = String(import.meta.env.VITE_SITE_URL || "").trim();
+
+  if (configuredSiteUrl && !configuredSiteUrl.includes("yourdomain.com")) {
+    return configuredSiteUrl.replace(/\/$/, "");
+  }
+
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return window.location.origin.replace(/\/$/, "");
+  }
+
+  return "https://www.crtcompete.com";
+};
+
+export const SITE_URL = getSafeSiteUrl();
 export const DEFAULT_OG_IMAGE = String(import.meta.env.VITE_OG_IMAGE || `${SITE_URL}/og-image.svg`).trim();
 
 const hasMetaNameSelector = (selector) => selector.startsWith("meta[name='") || selector.startsWith("meta[name=\"");
