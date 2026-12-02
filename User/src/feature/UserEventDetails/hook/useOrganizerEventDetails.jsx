@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { useSelector } from "react-redux";
 
 import { listenToEventUpdates } from "../../../app/config/socket.js";
@@ -425,8 +425,15 @@ export const useOrganizerEventDetails = (eventId) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isBookmarked, setIsBookmarked] = useState(false);
+  const requestGeneration = useRef(0);
+  const latestRequest = useRef(null);
+  const activeFetch = useRef(null);
 
   const fetchDetails = useCallback(async () => {
+    const requestId = ++requestGeneration.current;
+    if (activeFetch.current !== fetchDetails) return;
+    latestRequest.current = requestId;
+
     try {
       setLoading(true);
       setError(null);
@@ -436,19 +443,35 @@ export const useOrganizerEventDetails = (eventId) => {
       }
 
       const eventData = await getOrganizerEventDetails(eventId);
-      setEvent(normalizeEventDetail(eventData, currentUserId));
+      if (latestRequest.current === requestId) {
+        setEvent(normalizeEventDetail(eventData, currentUserId));
+        setError(null);
+      }
     } catch (err) {
-      setError(err?.message || "Failed to load event details.");
-      setEvent(null);
+      if (latestRequest.current === requestId) {
+        setError(err?.message || "Failed to load event details.");
+        setEvent(null);
+      }
     } finally {
-      setLoading(false);
+      if (latestRequest.current === requestId) {
+        setLoading(false);
+      }
     }
   }, [currentUserId, eventId]);
+
+  useLayoutEffect(() => {
+    activeFetch.current = fetchDetails;
+    return () => {
+      activeFetch.current = null;
+      latestRequest.current = null;
+    };
+  }, [fetchDetails]);
 
   useEffect(() => {
     if (eventId) {
       fetchDetails();
     } else {
+      latestRequest.current = null;
       setLoading(false);
       setError("Event ID is missing.");
       setEvent(null);

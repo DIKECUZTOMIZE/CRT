@@ -5,7 +5,7 @@ import { toggleSavedEvent, updateUserProfile } from "../api/userProfile.api.js";
 import { useUserProfile } from "./useUserProfile.jsx";
 
 export const useUserProfilePage = () => {
-  const { user, savedEvents, refetchSavedEvents } = useUserProfile();
+  const { user, savedEvents, isSavedEventsLoading, isSavedEventsError, refetchSavedEvents } = useUserProfile();
   const queryClient = useQueryClient();
   const [isEditOpen, setIsEditOpen] = useState(false);
 
@@ -33,7 +33,7 @@ export const useUserProfilePage = () => {
     }
   };
 
-  const handleProfileSave = async (formData) => {
+  const handleProfileSave = async (formData, context = {}) => {
     try {
       const payload = {
         fullName: formData?.personal?.fullName || "",
@@ -44,7 +44,9 @@ export const useUserProfilePage = () => {
       };
 
       const updatedUser = await updateUserProfile(payload);
-      queryClient.setQueryData(["user-profile"], updatedUser);
+      if (typeof context.isCurrent !== "function" || context.isCurrent()) {
+        queryClient.setQueryData(["user-profile"], updatedUser);
+      }
       await queryClient.invalidateQueries({ queryKey: ["user-profile"] });
       await queryClient.invalidateQueries({ queryKey: ["user-saved-events"] });
       return updatedUser;
@@ -57,6 +59,8 @@ export const useUserProfilePage = () => {
   return {
     user,
     savedEvents,
+    isSavedEventsLoading,
+    isSavedEventsError,
     refetchSavedEvents,
     profileFormData,
     isEditOpen,

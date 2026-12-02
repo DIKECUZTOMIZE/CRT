@@ -12,7 +12,8 @@ export default function EditUserProfileModal({ isOpen, onClose, profile, onSave 
     handleChange,
     handleImageUpload,
     handleSubmit,
-  } = useEditUserProfileModal({ isOpen, profile, onSave });
+    handleClose,
+  } = useEditUserProfileModal({ isOpen, profile, onSave, onClose });
 
   if (!isOpen) return null;
 
@@ -21,7 +22,7 @@ export default function EditUserProfileModal({ isOpen, onClose, profile, onSave 
       <div className="relative flex max-h-[90vh] w-full max-w-lg flex-col rounded-2xl border border-emerald-100 bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-emerald-100 px-5 py-4">
           <h2 className="text-base font-bold text-slate-900">Edit Personal Details</h2>
-          <button onClick={onClose} className="rounded-lg p-2 text-slate-600 hover:bg-emerald-50 hover:text-slate-900">
+          <button onClick={handleClose} className="rounded-lg p-2 text-slate-600 hover:bg-emerald-50 hover:text-slate-900">
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -97,7 +98,7 @@ export default function EditUserProfileModal({ isOpen, onClose, profile, onSave 
         </form>
 
         <div className="flex items-center justify-end gap-3 border-t border-emerald-100 px-5 py-3.5">
-          <button onClick={onClose} className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-slate-700">
+          <button onClick={handleClose} className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-slate-700">
             Cancel
           </button>
           <button

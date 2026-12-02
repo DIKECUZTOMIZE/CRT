@@ -187,7 +187,7 @@ export const useFilterPage = () => {
 
   const sectionCity = currentLocation?.city && currentLocation.city !== "All India" ? currentLocation.city : "";
   const sectionState = currentLocation?.state && currentLocation.state !== "India" ? currentLocation.state : "";
-  const { events, isLoading } = useFilterEvents(filters, {
+  const { events, isLoading, isError, error } = useFilterEvents(filters, {
     fetchAll: Boolean(sectionKey),
     sectionKey,
     city: sectionCity,
@@ -357,6 +357,12 @@ export const useFilterPage = () => {
     setIsMobileFilterOpen,
     events: filteredCompetitions,
     isLoading,
+    isError,
+    error,
+    refetch: () => queryClient.refetchQueries({
+      queryKey: ["public-events-filter", JSON.stringify(filters), Boolean(sectionKey)],
+      exact: true,
+    }),
     savedIds,
     categoryOptions,
     stateOptions,

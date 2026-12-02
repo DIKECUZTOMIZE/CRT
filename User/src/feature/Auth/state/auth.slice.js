@@ -223,11 +223,9 @@ const authSlice = createSlice({
                 disconnectSocket();
                 state.error = null;
             })
-            .addCase(logoutUser.rejected, (state) => {
-                state.status = "unauthenticated";
-                state.user = null;
-                clearAllPortalAuthState();
-                disconnectSocket();
+            .addCase(logoutUser.rejected, (state, action) => {
+                state.error =
+                    action.payload || action.error?.message || "Logout failed";
             });
     },
 });

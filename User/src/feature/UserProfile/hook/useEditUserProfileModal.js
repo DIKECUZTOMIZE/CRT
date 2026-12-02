@@ -4,18 +4,44 @@ import { uploadUserAvatar } from "../api/userProfile.api.js";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export const useEditUserProfileModal = ({ isOpen, profile, onSave }) => {
+export const useEditUserProfileModal = ({ isOpen, profile, onSave, onClose }) => {
   const [formData, setFormData] = useState(profile || { personal: {} });
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
   const fileInputRef = useRef(null);
+  const dirtyFieldsRef = useRef(new Set());
+  const wasOpenRef = useRef(false);
+  const uploadSessionRef = useRef(0);
 
   useEffect(() => {
-    setFormData(profile || { personal: {} });
-    setUploadError("");
+    if (isOpen !== wasOpenRef.current) {
+      wasOpenRef.current = isOpen;
+      uploadSessionRef.current += 1;
+      dirtyFieldsRef.current.clear();
+      setFormData(profile || { personal: {} });
+      setUploadError("");
+      setIsUploading(false);
+    } else if (isOpen) {
+      const dirtyFields = new Set(dirtyFieldsRef.current);
+      setFormData((previous) => ({
+        ...profile,
+        personal: {
+          ...profile?.personal,
+          ...Object.fromEntries(
+            [...dirtyFields].map((field) => [field, previous?.personal?.[field]])
+          ),
+        },
+      }));
+    }
   }, [profile, isOpen]);
 
+  const handleClose = () => {
+    uploadSessionRef.current += 1;
+    onClose();
+  };
+
   const handleChange = (field, value) => {
+    dirtyFieldsRef.current.add(field);
     setFormData((prev) => ({
       ...prev,
       personal: {
@@ -37,13 +63,16 @@ export const useEditUserProfileModal = ({ isOpen, profile, onSave }) => {
 
     setIsUploading(true);
     setUploadError("");
+    const uploadSession = uploadSessionRef.current;
 
     try {
       const imageUrl = await uploadUserAvatar(file);
+      if (uploadSession !== uploadSessionRef.current) return;
       if (!imageUrl) {
         throw new Error("Image upload failed.");
       }
 
+      dirtyFieldsRef.current.add("avatar");
       setFormData((prev) => ({
         ...prev,
         personal: {
@@ -52,10 +81,14 @@ export const useEditUserProfileModal = ({ isOpen, profile, onSave }) => {
         },
       }));
     } catch (error) {
-      setUploadError(error?.message || "Image upload failed");
+      if (uploadSession === uploadSessionRef.current) {
+        setUploadError(error?.message || "Image upload failed");
+      }
     } finally {
-      setIsUploading(false);
-      event.target.value = "";
+      if (uploadSession === uploadSessionRef.current) {
+        setIsUploading(false);
+        event.target.value = "";
+      }
     }
   };
 
@@ -76,10 +109,17 @@ export const useEditUserProfileModal = ({ isOpen, profile, onSave }) => {
       return;
     }
 
+    const saveSession = uploadSessionRef.current;
+    const isCurrent = () => saveSession === uploadSessionRef.current;
     try {
-      await onSave(formData);
+      await onSave(formData, { isCurrent });
+      if (saveSession === uploadSessionRef.current) {
+        handleClose();
+      }
     } catch (error) {
-      setUploadError(error?.message || "Profile update failed. Please try again.");
+      if (saveSession === uploadSessionRef.current) {
+        setUploadError(error?.message || "Profile update failed. Please try again.");
+      }
     }
   };
 
@@ -92,6 +132,7 @@ export const useEditUserProfileModal = ({ isOpen, profile, onSave }) => {
     handleChange,
     handleImageUpload,
     handleSubmit,
+    handleClose,
   };
 };
 

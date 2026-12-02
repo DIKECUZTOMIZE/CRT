@@ -15,6 +15,8 @@ export const RightPanel = ({
   competitions = [],
   savedIds = [],
   isLoading = false,
+  isError = false,
+  refetch,
   onToggleSave,
   onCompetitionClick,
   onResetFilters,
@@ -109,6 +111,21 @@ export const RightPanel = ({
               </div>
             </div>
           ))}
+        </div>
+      ) : isError && displayCompetitions.length === 0 ? (
+        <div role="alert" className="flex min-h-[280px] flex-col items-center justify-center rounded-2xl border border-dashed border-emerald-200 bg-white p-6 text-center">
+          <SearchX className="h-6 w-6 text-slate-500" />
+          <h3 className="mt-3 text-sm font-semibold text-slate-800">
+            Unable to load competitions
+          </h3>
+          <button
+            type="button"
+            onClick={refetch}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Retry
+          </button>
         </div>
       ) : displayCompetitions.length > 0 ? (
         <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">

@@ -41,6 +41,21 @@ const parseBoolean = (value) => {
     return false;
 };
 
+const CLOUDINARY_PLACEHOLDER_VALUES = new Set([
+    "",
+    "your_cloudinary_cloud_name",
+    "your_cloudinary_api_key",
+    "your_cloudinary_api_secret",
+    "demo",
+    "demo-key",
+    "demo-secret",
+]);
+
+export const isValidCloudinaryValue = (value) => {
+    const normalized = String(value || "").trim();
+    return Boolean(normalized) && !CLOUDINARY_PLACEHOLDER_VALUES.has(normalized.toLowerCase());
+};
+
 const schema = z.object({
     NODE_ENV: z
         .enum(["development", "test", "production"])
@@ -199,6 +214,26 @@ const schema = z.object({
         .trim()
         .optional()
         .default(""),
+}).superRefine((data, ctx) => {
+    if (data.NODE_ENV !== "production") {
+        return;
+    }
+
+    const requiredCloudinaryFields = [
+        "CLOUDINARY_CLOUD_NAME",
+        "CLOUDINARY_API_KEY",
+        "CLOUDINARY_API_SECRET",
+    ];
+
+    for (const field of requiredCloudinaryFields) {
+        if (!isValidCloudinaryValue(data[field])) {
+            ctx.addIssue({
+                code: "custom",
+                path: [field],
+                message: `${field} must be configured with a non-placeholder value in production`,
+            });
+        }
+    }
 });
 
 const result = schema.safeParse(process.env);

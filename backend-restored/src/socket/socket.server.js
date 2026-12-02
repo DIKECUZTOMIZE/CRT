@@ -1,6 +1,6 @@
 import { Server } from "socket.io";
 
-import config from "../config/config.js";
+import { getCorsOrigins } from "../config/env.js";
 import { verifyAccessToken } from "../shared/utils/token.js";
 
 let socketServerInstance = null;
@@ -55,7 +55,7 @@ const resolveSocketUser = (socket) => {
 const setupSocket = (httpServer) => {
     const io = new Server(httpServer, {
         cors: {
-            origin: config.security.corsOrigin,
+            origin: getCorsOrigins(),
             credentials: true,
         },
         transports: ["websocket", "polling"],

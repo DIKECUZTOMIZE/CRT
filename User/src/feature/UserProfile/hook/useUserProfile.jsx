@@ -75,7 +75,9 @@ export const useUserProfile = () => {
 
   return {
     user,
-    savedEvents: Array.isArray(savedEventsQuery.data) ? savedEventsQuery.data : [],
+    savedEvents: savedEventsQuery.data,
+    isSavedEventsLoading: savedEventsQuery.isPending,
+    isSavedEventsError: savedEventsQuery.isError,
     savedEventIds: Array.isArray(savedEventsQuery.data)
       ? savedEventsQuery.data.map((event) => String(event?.id || event?._id))
       : [],

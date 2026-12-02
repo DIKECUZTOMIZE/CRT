@@ -20,7 +20,7 @@ const ExpandableContent = ({ content }) => {
     <div className="mt-3 space-y-3">
       <div
         className={`relative overflow-hidden transition-all duration-300 ease-in-out ${
-          !isExpanded ? "max-h-28" : "max-h-[1200px]"
+          !isExpanded ? "max-h-28" : ""
         }`}
       >
         {isArray ? (

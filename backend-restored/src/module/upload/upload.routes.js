@@ -4,7 +4,7 @@ import { Router } from "express";
 import multer from "multer";
 import { v2 as cloudinary } from "cloudinary";
 
-import env from "../../config/env.js";
+import env, { isValidCloudinaryValue } from "../../config/env.js";
 import { authMiddleware, requireRole } from "../../middleware/auth.middleware.js";
 import { buildSuccessResponse } from "../../shared/utils/buildSuccessResponse.js";
 import { buildFailureResponse } from "../../shared/utils/buildFailureResponse.js";
@@ -12,37 +12,11 @@ import { buildFailureResponse } from "../../shared/utils/buildFailureResponse.js
 const uploadRouter = Router();
 
 const uploadsDir = path.resolve(process.cwd(), "uploads");
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
 
-const isCloudinaryConfigured = () => {
-  const cloudName = String(env.CLOUDINARY_CLOUD_NAME || "").trim();
-  const apiKey = String(env.CLOUDINARY_API_KEY || "").trim();
-  const apiSecret = String(env.CLOUDINARY_API_SECRET || "").trim();
-
-  const placeholderValues = new Set([
-    "",
-    "your_cloudinary_cloud_name",
-    "your_cloudinary_api_key",
-    "your_cloudinary_api_secret",
-    "YOUR_CLOUDINARY_CLOUD_NAME",
-    "YOUR_CLOUDINARY_API_KEY",
-    "YOUR_CLOUDINARY_API_SECRET",
-    "demo",
-    "demo-key",
-    "demo-secret",
-  ]);
-
-  return Boolean(
-    cloudName &&
-    apiKey &&
-    apiSecret &&
-    !placeholderValues.has(cloudName.toLowerCase()) &&
-    !placeholderValues.has(apiKey.toLowerCase()) &&
-    !placeholderValues.has(apiSecret.toLowerCase())
-  );
-};
+const isCloudinaryConfigured = () =>
+  isValidCloudinaryValue(env.CLOUDINARY_CLOUD_NAME) &&
+  isValidCloudinaryValue(env.CLOUDINARY_API_KEY) &&
+  isValidCloudinaryValue(env.CLOUDINARY_API_SECRET);
 
 if (isCloudinaryConfigured()) {
   cloudinary.config({
@@ -76,7 +50,7 @@ const upload = multer({
   storage,
   limits: {
     fileSize: 5 * 1024 * 1024,
-    files: 1,
+    files: 10,
   },
   fileFilter: (_req, file, cb) => {
     const extension = path.extname(file.originalname || "").toLowerCase();
@@ -84,13 +58,45 @@ const upload = multer({
     const isAllowedMime = allowedMimeTypes.has(mimeType);
     const isAllowedExtension = allowedExtensions.has(extension);
 
-    if (!isAllowedMime && !isAllowedExtension) {
-      return cb(new Error("Only JPG, PNG, WEBP, GIF, and AVIF images are allowed"));
+    if (!isAllowedMime || !isAllowedExtension) {
+      const error = new Error("Only JPG, PNG, WEBP, GIF, and AVIF images are allowed");
+      error.statusCode = 400;
+      return cb(error);
     }
 
     cb(null, true);
   },
 });
+
+const invalidUploadErrorCodes = new Set([
+  "LIMIT_FILE_COUNT",
+  "LIMIT_UNEXPECTED_FILE",
+  "LIMIT_FIELD_KEY",
+  "LIMIT_FIELD_VALUE",
+  "LIMIT_FIELD_COUNT",
+  "LIMIT_PART_COUNT",
+  "LIMIT_FIELD_NESTING",
+]);
+
+const handleUploadMiddlewareError = (err, res, next) => {
+  if (err instanceof multer.MulterError) {
+    if (err.code === "LIMIT_FILE_SIZE") {
+      return buildFailureResponse(res, "Image must be 5 MB or less", 413);
+    }
+
+    if (invalidUploadErrorCodes.has(err.code)) {
+      return buildFailureResponse(res, "Invalid image upload", 400);
+    }
+
+    return next(err);
+  }
+
+  if (err?.statusCode === 400) {
+    return buildFailureResponse(res, "Invalid image upload", 400);
+  }
+
+  return next(err);
+};
 
 const buildFileUrl = (req, fileName) => {
   const forwardedProto = req.get("x-forwarded-proto");
@@ -109,6 +115,7 @@ const createLocalFileName = (file) => {
 };
 
 const saveLocalFile = async (file, req) => {
+  await fs.promises.mkdir(uploadsDir, { recursive: true });
   const fileName = createLocalFileName(file);
   const filePath = path.join(uploadsDir, fileName);
 
@@ -139,6 +146,10 @@ const uploadToStorage = async (file, req) => {
     });
   }
 
+  if (env.NODE_ENV === "production") {
+    throw new Error("Cloudinary storage must be configured in production");
+  }
+
   return saveLocalFile(file, req);
 };
 
@@ -149,15 +160,7 @@ uploadRouter.post(
   (req, res, next) => {
     upload.single("image")(req, res, async (err) => {
       if (err) {
-        if (err instanceof multer.MulterError) {
-          return buildFailureResponse(
-            res,
-            "Only JPG, PNG, WEBP, GIF, and AVIF images are allowed",
-            400
-          );
-        }
-
-        return next(err);
+        return handleUploadMiddlewareError(err, res, next);
       }
 
       try {
@@ -174,11 +177,7 @@ uploadRouter.post(
           200
         );
       } catch (error) {
-        return buildFailureResponse(
-          res,
-          error.message || "Image upload failed",
-          500
-        );
+        return next(error);
       }
     });
   }
@@ -191,15 +190,7 @@ uploadRouter.post(
   (req, res, next) => {
     upload.array("images", 10)(req, res, async (err) => {
       if (err) {
-        if (err instanceof multer.MulterError) {
-          return buildFailureResponse(
-            res,
-            "Only JPG, PNG, WEBP, GIF, and AVIF images are allowed",
-            400
-          );
-        }
-
-        return next(err);
+        return handleUploadMiddlewareError(err, res, next);
       }
 
       try {
@@ -218,11 +209,7 @@ uploadRouter.post(
           200
         );
       } catch (error) {
-        return buildFailureResponse(
-          res,
-          error.message || "Image upload failed",
-          500
-        );
+        return next(error);
       }
     });
   }

@@ -17,9 +17,10 @@ export default function UserSettingsCard() {
   const handleConfirmLogout = async () => {
     try {
       await dispatch(logoutUser()).unwrap();
-    } finally {
       setIsLogoutOpen(false);
       navigate("/login", { replace: true });
+    } catch (error) {
+      toast.error(error?.message || "Logout failed. Please try again.");
     }
   };
 

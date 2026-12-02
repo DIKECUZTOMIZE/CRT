@@ -50,7 +50,7 @@ const normalizeLocationValue = (event = {}) => {
   return fallbackParts.length ? fallbackParts.join(", ") : allParts.join(", ");
 };
 
-export default function SavedEventsCard({ savedList = [], onRefresh, onRemove }) {
+export default function SavedEventsCard({ savedList, isLoading, isError, onRefresh, onRemove }) {
   const navigate = useNavigate();
 
   return (
@@ -71,11 +71,19 @@ export default function SavedEventsCard({ savedList = [], onRefresh, onRemove })
       </div>
 
       <div className="space-y-2.5">
-        {savedList.length === 0 ? (
+        {!savedList && isLoading ? (
+          <p role="status" className="rounded-xl border border-dashed border-emerald-200 p-4 text-xs text-slate-600">
+            Loading saved events...
+          </p>
+        ) : !savedList && isError ? (
+          <p role="alert" className="rounded-xl border border-dashed border-emerald-200 p-4 text-xs text-slate-600">
+            Unable to load saved events. Please refresh to try again.
+          </p>
+        ) : savedList?.length === 0 ? (
           <p className="rounded-xl border border-dashed border-emerald-200 p-4 text-xs text-slate-600">
             No saved events yet.
           </p>
-        ) : savedList.map((item) => {
+        ) : savedList?.map((item) => {
           const eventId = item.id || item._id;
 
           return (

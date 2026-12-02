@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { LogOut } from "lucide-react";
+import { toast } from "sonner";
 import { useDispatch } from "react-redux";
 import { useNavigate } from "react-router";
 
@@ -16,10 +17,12 @@ export default function LogoutButton() {
     setIsLoggingOut(true);
     try {
       await dispatch(logoutUser()).unwrap();
-    } finally {
-      setIsLoggingOut(false);
       setIsModalOpen(false);
       navigate("/login", { replace: true });
+    } catch (error) {
+      toast.error(error?.message || "Logout failed. Please try again.");
+    } finally {
+      setIsLoggingOut(false);
     }
   };
 

@@ -11,6 +11,8 @@ export default function UserProfile() {
   const {
     user,
     savedEvents,
+    isSavedEventsLoading,
+    isSavedEventsError,
     refetchSavedEvents,
     profileFormData,
     isEditOpen,
@@ -35,6 +37,8 @@ export default function UserProfile() {
           <div className="min-w-0 space-y-5 lg:col-span-2">
             <SavedEventsCard
               savedList={savedEvents}
+              isLoading={isSavedEventsLoading}
+              isError={isSavedEventsError}
               onRefresh={refetchSavedEvents}
               onRemove={handleRemoveSavedEvent}
             />
@@ -50,10 +54,7 @@ export default function UserProfile() {
         isOpen={isEditOpen}
         onClose={() => setIsEditOpen(false)}
         profile={profileFormData}
-        onSave={async (nextData) => {
-          await handleProfileSave(nextData);
-          setIsEditOpen(false);
-        }}
+        onSave={handleProfileSave}
       />
     </div>
   );

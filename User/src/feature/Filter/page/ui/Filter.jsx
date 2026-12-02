@@ -12,6 +12,9 @@ export const FilterPage = () => {
     setIsMobileFilterOpen,
     events,
     isLoading,
+    isError,
+    error,
+    refetch,
     savedIds,
     categoryOptions,
     stateOptions,
@@ -63,6 +66,9 @@ export const FilterPage = () => {
             competitions={events}
             savedIds={savedIds}
             isLoading={isLoading}
+            isError={isError}
+            error={error}
+            refetch={refetch}
             onToggleSave={handleToggleSave}
             onResetFilters={handleResetFilters}
             onOpenMobileFilter={() => setIsMobileFilterOpen(true)}
