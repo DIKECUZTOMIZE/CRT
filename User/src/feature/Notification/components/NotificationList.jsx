@@ -203,7 +203,7 @@ const NotificationList = ({ selectedState = "", isOpen = false, onClose, onToggl
                       )}
                     </div>
 
-                    <p className="mt-2 text-sm font-semibold text-white">{eventTitle}</p>
+                    <p className="mt-2 text-sm font-semibold text-white">{notification.message || notification.raw?.message || eventTitle}</p>
 
                     <p className="hidden mt-1 text-[11px] text-slate-300">Organizer: {organizerName}</p>
 
