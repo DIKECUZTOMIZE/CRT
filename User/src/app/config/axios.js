@@ -152,7 +152,7 @@ apiClient.interceptors.response.use(
 
         try {
             refreshRequest ??= apiClient.post(
-                API_ENDPOINTS.refresh,
+                `${API_ENDPOINTS.refresh}?portal=user`,
                 {},
                 {
                     skipAuthRefresh: true,
