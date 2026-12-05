@@ -65,6 +65,7 @@ apiClient.interceptors.response.use(
           skipAuthRefresh: true,
           headers: {
             "Content-Type": "application/json",
+            "x-portal": "organizer",
           },
         }
       );
