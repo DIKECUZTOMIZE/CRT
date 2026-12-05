@@ -273,9 +273,11 @@ const Navbar = () => {
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center justify-between gap-3">
             <Link to="/" className="group flex shrink-0 items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#DDEFE7] bg-[#F4F9F6] text-[#059669] shadow-[0_1px_3px_rgba(6,78,59,0.08)] transition-transform group-hover:scale-105">
-                <Trophy className="h-5 w-5" />
-              </div>
+              <img
+                src="/assets/crt-logo.png"
+                alt="CRT Logo"
+                className="h-9 w-9 rounded-full object-contain transition-transform group-hover:scale-105"
+              />
               <span className="text-xl font-black tracking-tight text-[#059669]">CRT</span>
             </Link>
 
