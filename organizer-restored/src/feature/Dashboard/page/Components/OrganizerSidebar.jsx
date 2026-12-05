@@ -67,29 +67,31 @@ const OrganizerSidebar = ({ mobile = false, onClose }) => {
         mobile ? "block w-72" : "hidden w-64 lg:block"
       }`}
     >
-      <div className="flex h-16 items-center justify-between border-b border-slate-800/80 px-5">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-emerald-600 shadow-lg shadow-emerald-500/20">
-            <LayoutDashboard className="h-4 w-4 text-slate-950" />
-          </div>
+  <div className="flex h-16 items-center justify-between border-b border-slate-800/80 px-5">
+  <div className="flex items-center gap-3">
+    <img
+      src="/assets/crt-logo.png"
+      alt="CRT Logo"
+      className="h-10 w-10 rounded-full object-cover"
+    />
 
-          <div>
-            <h2 className="text-sm font-bold text-white">CRT Organizer</h2>
-            <p className="text-[10px] font-medium text-slate-500">Control Panel</p>
-          </div>
-        </div>
+    <div>
+      <h2 className="text-sm font-bold text-white">CRT Organizer</h2>
+      <p className="text-[10px] font-medium text-slate-500">Control Panel</p>
+    </div>
+  </div>
 
-        {mobile && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
-            aria-label="Close sidebar"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        )}
-      </div>
+  {mobile && (
+    <button
+      type="button"
+      onClick={onClose}
+      className="rounded-lg p-2 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+      aria-label="Close sidebar"
+    >
+      <X className="h-5 w-5" />
+    </button>
+  )}
+</div>
 
       <div className="flex min-h-[calc(100vh-4rem)] flex-col p-4">
         <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-3">
