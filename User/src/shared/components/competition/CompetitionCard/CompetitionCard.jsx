@@ -288,7 +288,15 @@ export const CompetitionCard = ({
   const hasViews = rawViewCount !== null && rawViewCount !== undefined && rawViewCount !== "" && Number.isFinite(viewCount) && viewCount >= 0;
   // const joinedCount = Number(item?.participantsCount ?? item?.registeredCount ?? item?.attendees ?? 0) || 0;
 
-  const handleCardClick = () => {
+  const handleCardClick = async () => {
+    if (eventId) {
+      try {
+        await apiClient.post(`${API_ENDPOINTS.publicEvents}/${eventId}/view`);
+      } catch (error) {
+        console.warn("Failed to register event view:", error);
+      }
+    }
+
     onClick?.(item);
   };
 
