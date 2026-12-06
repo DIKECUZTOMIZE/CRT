@@ -14,7 +14,7 @@ const post = async (endpoint, data) => {
 };
 
 export const login = (credentials) =>
-    post(API_ENDPOINTS.login, credentials);
+    post(API_ENDPOINTS.login, { ...credentials, portal: "user" });
 
 export const registerUser = (account) =>
     post(API_ENDPOINTS.register, account);
@@ -30,7 +30,7 @@ export const resetPasswordWithOtp = (payload) =>
 
 export const logout = async () => {
     try {
-        const response = await apiClient.post(API_ENDPOINTS.logout);
+        const response = await apiClient.post(`${API_ENDPOINTS.logout}?portal=user`);
         return response.data;
     } catch (error) {
         throw normalizeError(error);

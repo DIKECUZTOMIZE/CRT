@@ -13,14 +13,12 @@ const normalizeRoles = (value) => {
     return [...new Set(normalized)];
 };
 
-const resolveRoles = (doc) => {
-    const legacyRole = String(doc.role ?? "").trim().toUpperCase();
-    const explicitRoles = normalizeRoles(doc.roles);
+export const normalizeRoleMembership = (role, roles) => {
+    const legacyRole = String(role ?? "").trim().toUpperCase();
+    const explicitRoles = normalizeRoles(roles);
     const combinedRoles = [...new Set([
         ...explicitRoles,
         ...(legacyRole ? [legacyRole] : []),
-        ROLES.USER,
-        ROLES.ORGANIZER,
     ])].filter((role) => Object.values(ROLES).includes(role));
 
     const preferredRole = legacyRole && Object.values(ROLES).includes(legacyRole)
@@ -31,8 +29,17 @@ const resolveRoles = (doc) => {
         ? [preferredRole, ...PORTAL_ROLE_ORDER.filter((role) => role !== preferredRole && combinedRoles.includes(role))]
         : PORTAL_ROLE_ORDER.filter((role) => combinedRoles.includes(role));
 
-    doc.roles = [...new Set(orderedRoles.length ? orderedRoles : [ROLES.USER])];
-    doc.role = doc.roles[0] || ROLES.USER;
+    const normalizedRoles = [...new Set(orderedRoles.length ? orderedRoles : [ROLES.USER])];
+    return {
+        role: normalizedRoles[0] || ROLES.USER,
+        roles: normalizedRoles,
+    };
+};
+
+const resolveRoles = (doc) => {
+    const normalized = normalizeRoleMembership(doc.role, doc.roles);
+    doc.roles = normalized.roles;
+    doc.role = normalized.role;
 };
 
 const userSchema = new mongoose.Schema({

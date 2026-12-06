@@ -241,7 +241,8 @@ export const registerUserService = async (
     { username, email, password },
     role = ROLES.USER,
     roles = [],
-    dependencies = {}
+    dependencies = {},
+    portalRole = role
 ) => {
     const normalizedUsername = String(username ?? "").trim();
     const normalizedEmail = String(email ?? "").trim().toLowerCase();
@@ -276,6 +277,7 @@ export const registerUserService = async (
     await createSession({
         userId: user._id,
         refreshToken,
+        portalRole,
     });
 
 
@@ -315,18 +317,22 @@ export const buildUserPayload = (user) => {
     };
 };
 
-const createSessionForUser = async (userId, refreshToken) => {
-    const session = await sessionDao.updateSessionByUserId(userId, { refreshToken });
+const createSessionForUser = async (userId, refreshToken, portalRole = ROLES.USER) => {
+    const session = await sessionDao.updateSessionByUserId(userId, {
+        refreshToken,
+        portalRole,
+    });
 
     if (!session) {
         await sessionDao.createSession({
             userId,
             refreshToken,
+            portalRole,
         });
     }
 };
 
-export const googleLoginService = async ({ user }) => {
+export const googleLoginService = async ({ user }, { portalRole = ROLES.USER } = {}) => {
     if (!user) {
         throw new AppError("Google user is required", 400);
     }
@@ -335,10 +341,22 @@ export const googleLoginService = async ({ user }) => {
         ? user.roles
         : [user.role || ROLES.USER];
 
-    const accessToken = token.generateAccessToken(user._id, user.role || roles[0], roles);
-    const refreshToken = token.generateRefreshToken(user._id, user.role || roles[0], roles);
+    const normalizedPortalRole = String(portalRole).trim().toUpperCase();
+    if (!Object.values(ROLES).includes(normalizedPortalRole)) {
+        throw new UnauthorizedError("Invalid portal role");
+    }
 
-    await createSessionForUser(user._id, refreshToken);
+    const hasPortalRole = [user.role, ...roles]
+        .some((role) => String(role ?? "").trim().toUpperCase() === normalizedPortalRole);
+
+    if (!hasPortalRole) {
+        throw new AppError("Access to this portal is not authorized", 403);
+    }
+
+    const accessToken = token.generateAccessToken(user._id, normalizedPortalRole, roles);
+    const refreshToken = token.generateRefreshToken(user._id, normalizedPortalRole, roles);
+
+    await createSessionForUser(user._id, refreshToken, normalizedPortalRole);
 
     return {
         user: buildUserPayload(user),
@@ -347,7 +365,7 @@ export const googleLoginService = async ({ user }) => {
     };
 };
 
-export const loginUserService = async ({ email, password }) => {
+export const loginUserService = async ({ email, password }, { portalRole = ROLES.USER } = {}) => {
     const normalizedEmail = String(email ?? "").trim().toLowerCase();
     let user = await userDao.getUserByEmailOrUsername({ email: normalizedEmail });
 
@@ -366,14 +384,30 @@ export const loginUserService = async ({ email, password }) => {
         : [user.role || ROLES.USER];
     const normalizedRole = String(user.role || roles[0] || ROLES.USER).trim().toUpperCase();
 
-    if (!Object.values(ROLES).includes(normalizedRole)) {
-        throw new UnauthorizedError("Invalid user role");
+    const normalizedPortalRole = String(portalRole).trim().toUpperCase();
+
+    if (!Object.values(ROLES).includes(normalizedRole) ||
+        !Object.values(ROLES).includes(normalizedPortalRole)) {
+        throw new UnauthorizedError("Invalid user or portal role");
     }
 
-    const accessToken = token.generateAccessToken(user._id, normalizedRole, roles);
-    const refreshToken = token.generateRefreshToken(user._id, normalizedRole, roles);
+    const hasOrganizerRole = [user.role, ...roles]
+        .some((role) => String(role ?? "").trim().toUpperCase() === ROLES.ORGANIZER);
+    if (normalizedPortalRole === ROLES.ORGANIZER && !hasOrganizerRole) {
+        throw new AppError("Organizer access required", 403);
+    }
 
-    await createSessionForUser(user._id, refreshToken);
+    const hasPortalRole = [user.role, ...roles]
+        .some((role) => String(role ?? "").trim().toUpperCase() === normalizedPortalRole);
+
+    if (!hasPortalRole) {
+        throw new AppError("Access to this portal is not authorized", 403);
+    }
+
+    const accessToken = token.generateAccessToken(user._id, normalizedPortalRole, roles);
+    const refreshToken = token.generateRefreshToken(user._id, normalizedPortalRole, roles);
+
+    await createSessionForUser(user._id, refreshToken, normalizedPortalRole);
 
     user = buildUserPayload(user);
 
@@ -382,9 +416,13 @@ export const loginUserService = async ({ email, password }) => {
 
 }
 
-export const logoutUserService = async (refreshToken) => {
-
+export const logoutUserService = async (refreshToken, portalRole = ROLES.USER) => {
     if (!refreshToken) {
+        return;
+    }
+
+    const normalizedPortalRole = String(portalRole ?? "").trim().toUpperCase();
+    if (![ROLES.USER, ROLES.ORGANIZER, ROLES.ADMIN].includes(normalizedPortalRole)) {
         return;
     }
 
@@ -396,50 +434,76 @@ export const logoutUserService = async (refreshToken) => {
         return;
     }
 
-    await sessionDao.deleteSessionByUserId(
-        decoded.sub
-    );
+    const tokenPortalRole = String(decoded.role ?? "").trim().toUpperCase();
+    if (tokenPortalRole !== normalizedPortalRole) {
+        return;
+    }
 
-
+    await sessionDao.deletePortalRefreshTokenByUserId(decoded.sub, normalizedPortalRole, refreshToken);
 };
 
-export const refreshService = async (refreshToken) => {
+export const refreshService = async (refreshToken, portalRole = ROLES.USER) => {
     if (!refreshToken) {
         throw new UnauthorizedError("Refresh token not found");
     }
 
+    const normalizedPortalRole = String(portalRole).trim().toUpperCase();
+    if (![ROLES.USER, ROLES.ORGANIZER, ROLES.ADMIN].includes(normalizedPortalRole)) {
+        throw new UnauthorizedError("Invalid authentication portal");
+    }
+
     try {
         const decoded = token.verifyRefreshToken(refreshToken);
+        const tokenPortalRole = String(decoded.role ?? "").trim().toUpperCase();
+
+        if (tokenPortalRole !== normalizedPortalRole) {
+            throw new UnauthorizedError("Refresh token does not belong to this portal");
+        }
 
         const session = await sessionDao.getSessionByUserId(decoded.sub);
 
-        if (!session) {
-            throw new UnauthorizedError("Session not found");
-        }
-
-        if (session.expiresAt <= new Date()) {
-            throw new UnauthorizedError("Session expired");
+        if (!session || session.expiresAt <= new Date()) {
+            throw new UnauthorizedError("Session not found or expired");
         }
 
         const isRefreshTokenValid =
-            session.refreshToken === refreshToken ||
-            await session.compareRefreshToken(refreshToken);
+            await session.comparePortalRefreshToken(refreshToken, normalizedPortalRole);
 
         if (!isRefreshTokenValid) {
             throw new UnauthorizedError("Invalid refresh token");
         }
 
         const user = await UserModel.findById(decoded.sub).lean();
-        const roles = Array.isArray(user?.roles) && user.roles.length
-            ? user.roles
-            : [user?.role || decoded.role || ROLES.USER];
-        const primaryRole = String(decoded.role || user?.role || roles[0] || ROLES.USER).trim().toUpperCase();
+        if (!user) {
+            throw new UnauthorizedError("User not found");
+        }
 
-        const newAccessToken = token.generateAccessToken(decoded.sub, primaryRole, roles);
-        const newRefreshToken = token.generateRefreshToken(decoded.sub, primaryRole, roles);
+        const roles = [...new Set([
+            user.role,
+            ...(Array.isArray(user.roles) ? user.roles : []),
+        ]
+            .filter(Boolean)
+            .map((role) => String(role).trim().toUpperCase()))];
+
+        const normalizedRoles = roles.map((role) => String(role).trim().toUpperCase());
+        if (!normalizedRoles.includes(normalizedPortalRole)) {
+            throw new UnauthorizedError("User is not authorized for this portal");
+        }
+
+        const newAccessToken = token.generateAccessToken(
+            decoded.sub,
+            normalizedPortalRole,
+            normalizedRoles
+        );
+        const newRefreshToken = token.generateRefreshToken(
+            decoded.sub,
+            normalizedPortalRole,
+            normalizedRoles
+        );
 
         await sessionDao.updateSessionByUserId(decoded.sub, {
             refreshToken: newRefreshToken,
+            portalRole: normalizedPortalRole,
         });
 
         return {
@@ -671,16 +735,40 @@ export const organizerHandoffService = async (userId) => {
         throw new NotFoundError("User not found");
     }
 
-    const normalizedRoles = getNormalizedUserRoles(user);
+    const existingRoles = getNormalizedUserRoles(user);
 
-    if (!normalizedRoles.includes(ROLES.ORGANIZER)) {
-        throw new AppError("Organizer access required", 403);
+    if (
+        !existingRoles.includes(ROLES.USER) ||
+        existingRoles.includes(ROLES.ADMIN)
+    ) {
+        throw new AppError("User account required for Organizer activation", 403);
     }
 
-    const accessToken = token.generateAccessToken(user._id, ROLES.ORGANIZER, normalizedRoles);
-    const refreshToken = token.generateRefreshToken(user._id, ROLES.ORGANIZER, normalizedRoles);
+    const activatedRoles = [...new Set([
+        ...existingRoles,
+        ROLES.ORGANIZER,
+    ])];
 
-    await createSessionForUser(user._id, refreshToken);
+    user.roles = activatedRoles;
+    await user.save();
+
+    const normalizedRoles = getNormalizedUserRoles(user);
+    const accessToken = token.generateAccessToken(
+        user._id,
+        ROLES.ORGANIZER,
+        normalizedRoles
+    );
+    const refreshToken = token.generateRefreshToken(
+        user._id,
+        ROLES.ORGANIZER,
+        normalizedRoles
+    );
+
+    await createSessionForUser(
+        user._id,
+        refreshToken,
+        ROLES.ORGANIZER
+    );
 
     return {
         user: buildUserPayload(user),
@@ -691,7 +779,7 @@ export const organizerHandoffService = async (userId) => {
 };
 
 export const registerOrganizerService = (data) =>
-    registerUserService(data, ROLES.USER, [ROLES.USER, ROLES.ORGANIZER]);
+    registerUserService(data, ROLES.USER, [ROLES.USER, ROLES.ORGANIZER], {}, ROLES.ORGANIZER);
 
 export const registerAdminService = async ({ registrationKey, ...data }) => {
     if (!env.ADMIN_REGISTRATION_KEY) {

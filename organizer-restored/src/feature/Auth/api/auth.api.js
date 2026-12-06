@@ -10,10 +10,13 @@ const post = async (endpoint, data) => {
   }
 };
 
-export const login = (credentials) => post(API_ENDPOINTS.login, credentials);
+export const login = (credentials) => post(API_ENDPOINTS.login, { ...credentials, portal: "organizer" });
 
 export const registerOrganizer = (account) =>
   post(API_ENDPOINTS.organizerRegister, account);
+
+export const handoffToOrganizer = () =>
+  post(API_ENDPOINTS.organizerHandoff, {});
 
 export const requestPasswordReset = (payload) =>
   post("/api/auth/password-reset/request", payload);
@@ -23,7 +26,7 @@ export const resetPasswordWithOtp = (payload) =>
 
 export const logout = async () => {
   try {
-    const response = await apiClient.post(API_ENDPOINTS.logout);
+    const response = await apiClient.post(`${API_ENDPOINTS.logout}?portal=organizer`);
     return response.data;
   } catch (error) {
     throw normalizeError(error);

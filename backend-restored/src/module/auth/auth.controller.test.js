@@ -4,28 +4,36 @@ import jwt from "jsonwebtoken";
 
 import passport from "../../config/passport.js";
 import config from "../../config/config.js";
+import { logger } from "../../config/logger.js";
 import UserModel from "../../model/user.model.js";
-import { googleCallbackController, resolvePortalCookieRole } from "./auth.controller.js";
+import { googleCallbackController, loginUserController, resolvePortalCookieRole } from "./auth.controller.js";
 import { registerUserService } from "./auth.service.js";
 import { createGoogleOAuthState, OAUTH_PORTALS } from "./oauth.state.js";
 
 test("google callback disables passport session persistence", async () => {
     const originalAuthenticate = passport.authenticate;
+    const originalLoggerError = logger.error;
     let capturedOptions = null;
-    let capturedCallback = null;
+    let loggedFields = null;
+    let loggedMessage = null;
     const state = await createGoogleOAuthState(OAUTH_PORTALS.USER);
 
     passport.authenticate = (strategy, options, callback) => {
         capturedOptions = options;
-        capturedCallback = callback;
 
         assert.equal(strategy, "google");
         assert.equal(options.session, false);
         assert.equal(typeof callback, "function");
 
         return (req, res, next) => {
-            callback(new Error("google failed"), null);
+            const error = new Error("SENSITIVE_TEST_MARKER");
+            error.code = "invalid_grant";
+            callback(error, null);
         };
+    };
+    logger.error = (fields, message) => {
+        loggedFields = fields;
+        loggedMessage = message;
     };
 
     try {
@@ -36,6 +44,7 @@ test("google callback disables passport session persistence", async () => {
                 redirectUrl = url;
                 return res;
             },
+            clearCookie: () => {},
         };
 
         await googleCallbackController(req, res, () => {});
@@ -43,8 +52,110 @@ test("google callback disables passport session persistence", async () => {
         assert.ok(capturedOptions);
         assert.equal(capturedOptions.session, false);
         assert.match(redirectUrl, /\/login\?error=google_auth_failed$/);
+        assert.deepEqual(loggedFields, {
+            stage: "google_oauth_passport",
+            outcome: "error",
+            errorClass: "Error",
+            errorCode: "invalid_grant",
+        });
+        assert.equal(loggedMessage, "Google OAuth callback rejected");
+        assert.equal(JSON.stringify(loggedFields).includes("SENSITIVE_TEST_MARKER"), false);
     } finally {
         passport.authenticate = originalAuthenticate;
+        logger.error = originalLoggerError;
+    }
+});
+
+test("google callback logs only an allowlisted state rejection reason", async () => {
+    const originalLoggerWarn = logger.warn;
+    let loggedFields = null;
+    let loggedMessage = null;
+    const sensitiveState = "SENSITIVE_STATE_MARKER";
+
+    logger.warn = (fields, message) => {
+        loggedFields = fields;
+        loggedMessage = message;
+    };
+
+    try {
+        let redirectUrl = "";
+        const res = {
+            redirect: (url) => {
+                redirectUrl = url;
+                return res;
+            },
+        };
+
+        await googleCallbackController({ query: { state: sensitiveState }, headers: {} }, res, () => {});
+
+        assert.match(redirectUrl, /\/login\?error=google_auth_failed$/);
+        assert.deepEqual(loggedFields, {
+            stage: "google_oauth_state",
+            outcome: "rejected",
+            reason: "Invalid or expired OAuth state",
+            portal: "user",
+        });
+        assert.equal(loggedMessage, "Google OAuth callback rejected");
+        assert.equal(JSON.stringify(loggedFields).includes(sensitiveState), false);
+    } finally {
+        logger.warn = originalLoggerWarn;
+    }
+});
+
+test("google callback logs safe metadata when login session processing fails", async () => {
+    const originalAuthenticate = passport.authenticate;
+    const originalGoogleLoginService = globalThis.__CRT_GOOGLE_LOGIN_SERVICE;
+    const originalLoggerError = logger.error;
+    const state = await createGoogleOAuthState(OAUTH_PORTALS.ORGANIZER);
+    let loggedFields = null;
+    let loggedMessage = null;
+
+    globalThis.__CRT_GOOGLE_LOGIN_SERVICE = async () => {
+        const error = new Error("SENSITIVE_TEST_MARKER");
+        error.code = "ECONNRESET";
+        throw error;
+    };
+    passport.authenticate = (strategy, options, callback) => (req, res, next) => {
+        req.googleOAuthStateValidation = { valid: true, portal: OAUTH_PORTALS.ORGANIZER };
+        callback(null, {
+            _id: "organizer-google-1",
+            role: "ORGANIZER",
+            roles: ["USER", "ORGANIZER"],
+        });
+    };
+    logger.error = (fields, message) => {
+        loggedFields = fields;
+        loggedMessage = message;
+    };
+
+    try {
+        let redirectUrl = "";
+        const res = {
+            redirect: (url) => {
+                redirectUrl = url;
+                return res;
+            },
+            clearCookie: () => res,
+        };
+
+        await googleCallbackController({ query: { state }, headers: {} }, res, () => {});
+
+        assert.match(redirectUrl, /\/organizer\/login\?error=google_auth_failed$/);
+        assert.deepEqual(loggedFields, {
+            stage: "google_oauth_login",
+            errorClass: "Error",
+            errorCode: "ECONNRESET",
+        });
+        assert.equal(loggedMessage, "Google OAuth callback failed");
+        assert.equal(JSON.stringify(loggedFields).includes("SENSITIVE_TEST_MARKER"), false);
+    } finally {
+        passport.authenticate = originalAuthenticate;
+        logger.error = originalLoggerError;
+        if (typeof originalGoogleLoginService === "undefined") {
+            delete globalThis.__CRT_GOOGLE_LOGIN_SERVICE;
+        } else {
+            globalThis.__CRT_GOOGLE_LOGIN_SERVICE = originalGoogleLoginService;
+        }
     }
 });
 
@@ -272,6 +383,103 @@ test("organizer callback without portal query param rejects a plain-user Google 
             globalThis.__CRT_GOOGLE_LOGIN_SERVICE = originalGoogleLoginService;
         }
     }
+});
+
+test("unprovisioned Organizer OAuth clears the old Organizer session and returns onboarding guidance", async () => {
+    const originalAuthenticate = passport.authenticate;
+    const state = await createGoogleOAuthState(OAUTH_PORTALS.ORGANIZER);
+    const clearedCookies = [];
+    let cookiesSet = 0;
+
+    passport.authenticate = (strategy, options, callback) => (req, res, next) => {
+        callback(new Error("Organizer account not provisioned"), null);
+    };
+
+    try {
+        let redirectUrl = "";
+        const req = { query: { state }, headers: {} };
+        const res = {
+            redirect: (url) => {
+                redirectUrl = url;
+                return res;
+            },
+            clearCookie: (name, options) => clearedCookies.push({ name, options }),
+            cookie: () => { cookiesSet += 1; },
+        };
+
+        await googleCallbackController(req, res, () => {});
+
+        assert.match(redirectUrl, /\/organizer\/login\?error=organizer_account_not_provisioned$/);
+        assert.deepEqual(clearedCookies.map(({ name }) => name), [
+            "organizerAccessToken",
+            "organizerRefreshToken",
+        ]);
+        assert.deepEqual(clearedCookies[0].options, {
+            ...config.auth.cookie.organizer.accessToken,
+            path: "/",
+        });
+        assert.equal(cookiesSet, 0);
+    } finally {
+        passport.authenticate = originalAuthenticate;
+    }
+});
+
+test("Google OAuth cancellation preserves the existing Organizer session", async () => {
+    const originalAuthenticate = passport.authenticate;
+    const state = await createGoogleOAuthState(OAUTH_PORTALS.ORGANIZER);
+    const clearedCookies = [];
+
+    passport.authenticate = (strategy, options, callback) => (req, res, next) => {
+        callback(new Error("access_denied"), null);
+    };
+
+    try {
+        let redirectUrl = "";
+        const req = { query: { state, error: "access_denied" }, headers: {} };
+        const res = {
+            redirect: (url) => {
+                redirectUrl = url;
+                return res;
+            },
+            clearCookie: (name) => clearedCookies.push(name),
+        };
+
+        await googleCallbackController(req, res, () => {});
+
+        assert.match(redirectUrl, /\/organizer\/login\?error=google_auth_cancelled$/);
+        assert.deepEqual(clearedCookies, []);
+    } finally {
+        passport.authenticate = originalAuthenticate;
+    }
+});
+
+test("Organizer email login rejects a User before setting authentication cookies", async (t) => {
+    t.mock.method(UserModel, "findOne", async () => ({
+        _id: "ordinary-user",
+        email: "ordinary-user@example.test",
+        role: "USER",
+        roles: ["USER"],
+        comparePassword: async () => true,
+    }));
+    const cookieCalls = [];
+    const res = {
+        cookie: (...args) => cookieCalls.push(args),
+        clearCookie: (...args) => cookieCalls.push(args),
+    };
+
+    await assert.rejects(
+        loginUserController({
+            body: {
+                email: "ordinary-user@example.test",
+                password: "valid-test-password",
+                portal: "organizer",
+            },
+            headers: {},
+        }, res),
+        (error) => error.statusCode === 403 && error.message === "Organizer access required"
+    );
+
+    assert.deepEqual(cookieCalls, []);
 });
 
 test("plain Google user creation does not auto-grant organizer access", async () => {

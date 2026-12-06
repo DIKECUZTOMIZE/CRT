@@ -16,6 +16,11 @@ const sessionSchema = new mongoose.Schema({
         type: String,
         required: true
     },
+    refreshTokens: {
+        user: { type: String, default: undefined },
+        organizer: { type: String, default: undefined },
+        admin: { type: String, default: undefined },
+    },
     expiresAt: {
         type: Date,
         default: () => new Date(Date.now() + SESSION_TTL_MS),
@@ -26,18 +31,50 @@ const sessionSchema = new mongoose.Schema({
 })
 
 sessionSchema.pre('save', async function () {
-    if (this.isModified('refreshToken') && !this.refreshToken.startsWith('$2')) {
-        const salt = await bcrypt.genSalt(10);
-        this.refreshToken = await bcrypt.hash(this.refreshToken, salt);
+    const tokenPaths = [
+        'refreshToken',
+        'refreshTokens.user',
+        'refreshTokens.organizer',
+        'refreshTokens.admin',
+    ];
+
+    let tokenChanged = false;
+
+    for (const path of tokenPaths) {
+        if (!this.isModified(path)) continue;
+
+        const token = this.get(path);
+        if (typeof token === 'string' && token && !token.startsWith('$2')) {
+            const salt = await bcrypt.genSalt(10);
+            this.set(path, await bcrypt.hash(token, salt));
+        }
+        tokenChanged = true;
     }
 
-    if (this.isModified('refreshToken') || !this.expiresAt || this.expiresAt <= new Date()) {
+    if (tokenChanged || !this.expiresAt || this.expiresAt <= new Date()) {
         this.expiresAt = new Date(Date.now() + SESSION_TTL_MS);
     }
 })
 
 sessionSchema.methods.compareRefreshToken = async function (refreshToken) {
     return await bcrypt.compare(refreshToken, this.refreshToken);
+}
+
+sessionSchema.methods.comparePortalRefreshToken = async function (refreshToken, portalRole = 'USER') {
+    const roleKey = String(portalRole).trim().toLowerCase();
+    if (!['user', 'organizer', 'admin'].includes(roleKey)) return false;
+
+    const storedToken = this.get(`refreshTokens.${roleKey}`);
+
+    if (storedToken) {
+        return bcrypt.compare(refreshToken, storedToken);
+    }
+
+    if (this.refreshToken) {
+        return bcrypt.compare(refreshToken, this.refreshToken);
+    }
+
+    return false;
 }
 
 const SessionModel = mongoose.model('Session', sessionSchema);

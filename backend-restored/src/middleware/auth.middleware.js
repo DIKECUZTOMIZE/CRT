@@ -28,16 +28,49 @@ const getCookieValue = (req, cookieName) => {
     return match ? decodeURIComponent(match[1]) : null;
 };
 
+const getRequestPath = (req) =>
+    String(req.originalUrl || req.path || req.url || "").toLowerCase();
+
+const isCurrentUserRequest = (req) =>
+    /^\/api\/auth\/current-user\/?(?:\?.*)?$/.test(getRequestPath(req));
+
+const isCurrentUserWithoutRoleContext = (req) =>
+    !req.headers?.origin &&
+    !req.headers?.referer &&
+    isCurrentUserRequest(req);
+
+const getSingleRoleCookieSelection = (req) => {
+    const cookieOptions = [
+        { name: "userAccessToken", role: "USER" },
+        { name: "organizerAccessToken", role: "ORGANIZER" },
+        { name: "adminAccessToken", role: "ADMIN" },
+    ].filter(({ name }) => getCookieValue(req, name));
+
+    if (cookieOptions.length !== 1) {
+        return null;
+    }
+
+    const [{ name, role }] = cookieOptions;
+    return { token: getCookieValue(req, name), role };
+};
+
 const getExpectedRoleFromRequest = (req) => {
     const origin = String(req.headers?.origin || req.headers?.referer || "").toLowerCase();
     const requestPath = String(req.originalUrl || req.path || req.url || "").toLowerCase();
 
+    if (/\/organizer-handoff\/?(?:\?.*)?$/.test(requestPath)) {
+        return "USER";
+    }
     if (/\/admin(?:\/|$)|5174|admin/i.test(requestPath) || /\/admin(?:\/|$)|5174|admin/i.test(origin)) {
         return "ADMIN";
     }
 
     if (/\/organizer(?:\/|$)|5175|organizer/i.test(requestPath) || /\/organizer(?:\/|$)|5175|organizer/i.test(origin)) {
         return "ORGANIZER";
+    }
+
+    if (isCurrentUserWithoutRoleContext(req)) {
+        return null;
     }
 
     if (!origin && !requestPath) {
@@ -92,10 +125,14 @@ export const authMiddleware = (req, res, next) => {
             ? req.headers.authorization.split(" ")[1]
             : null;
         const expectedRole = getExpectedRoleFromRequest(req);
-        const roleSpecificToken = getRoleSpecificCookieToken(req, expectedRole);
+        const currentUserWithoutRoleContext = isCurrentUserWithoutRoleContext(req);
+        const cookieSelection = currentUserWithoutRoleContext
+            ? getSingleRoleCookieSelection(req)
+            : null;
+        const roleSpecificToken = cookieSelection?.token || getRoleSpecificCookieToken(req, expectedRole);
         const token = bearerToken || roleSpecificToken || null;
 
-        if (!token) {
+        if (!token || (currentUserWithoutRoleContext && !cookieSelection)) {
             throw new UnauthorizedError(
                 "Authentication required",
                 StatusCodes.UNAUTHORIZED
@@ -108,16 +145,18 @@ export const authMiddleware = (req, res, next) => {
         );
 
         const normalizedRoles = getUserRoles(payload);
+        const authorizationRole = expectedRole ||
+            (currentUserWithoutRoleContext ? cookieSelection.role : null);
 
-        if (expectedRole && !normalizedRoles.includes(expectedRole)) {
+        if (authorizationRole && !normalizedRoles.includes(authorizationRole)) {
             throw new UnauthorizedError("Role mismatch for this app");
         }
 
         req.user = {
             ...payload,
             roles: normalizedRoles,
-            role: expectedRole && normalizedRoles.includes(expectedRole)
-                ? expectedRole
+            role: authorizationRole && normalizedRoles.includes(authorizationRole)
+                ? authorizationRole
                 : payload.role || normalizedRoles[0] || "USER",
         };
         next();

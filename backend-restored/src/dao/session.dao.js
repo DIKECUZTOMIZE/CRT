@@ -13,10 +13,16 @@ const hashRefreshToken = async (refreshToken) => {
  * @param {string} params.refreshToken - The refresh token associated with the session.
  * @returns {Promise<Object>} - The created session object.
  */
-export const createSession = async ({ userId, refreshToken }) => {
+export const createSession = async ({ userId, refreshToken, portalRole = "USER" }) => {
+    const roleKey = String(portalRole).trim().toLowerCase();
+    if (!["user", "organizer", "admin"].includes(roleKey)) {
+        throw new Error("Invalid session portal role");
+    }
+
     const session = await SessionModel.create({
         userId,
         refreshToken,
+        refreshTokens: { [roleKey]: refreshToken },
         expiresAt: new Date(Date.now() + SESSION_TTL_MS),
     });
     return session;
@@ -40,19 +46,58 @@ export const getSessionByUserId = async (userId) => {
  * @param {string} params.refreshToken - The new refresh token associated with the session.
  * @returns {Promise<Object|null>} - The updated session object or null if not found.
  */
-export const updateSessionByUserId = async (userId, { refreshToken }) => {
-    const session = await SessionModel.findOne({ userId });
-
-    if (!session) {
-        return null;
+export const updateSessionByUserId = async (userId, { refreshToken, portalRole = "USER" }) => {
+    const roleKey = String(portalRole).trim().toLowerCase();
+    if (!["user", "organizer", "admin"].includes(roleKey)) {
+        throw new Error("Invalid session portal role");
     }
 
-    session.refreshToken = refreshToken;
-    session.expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    await session.save();
+    if (typeof refreshToken !== "string" || !refreshToken) {
+        throw new Error("Refresh token is required");
+    }
 
-    return session;
-}
+    // findOneAndUpdate does not execute save hooks, so hash explicitly.
+    // Atomic field-level updates prevent concurrent portal logins/refreshes
+    // from overwriting another portal's refresh token.
+    const hashedRefreshToken = await hashRefreshToken(refreshToken);
+    const setFields = {
+        [`refreshTokens.${roleKey}`]: hashedRefreshToken,
+        expiresAt: new Date(Date.now() + SESSION_TTL_MS),
+    };
+
+    // The legacy field remains the USER token when present. On first creation,
+    // initialize it to the first portal token because the schema requires it.
+    const setOnInsert = {
+        userId,
+        ...(roleKey === "user" ? {} : { refreshToken: hashedRefreshToken }),
+    };
+
+    if (roleKey === "user") {
+        setFields.refreshToken = hashedRefreshToken;
+    }
+
+    const update = { $set: setFields, $setOnInsert: setOnInsert };
+    const options = {
+        new: true,
+        upsert: true,
+        runValidators: true,
+        setDefaultsOnInsert: true,
+    };
+
+    try {
+        return await SessionModel.findOneAndUpdate({ userId }, update, options);
+    } catch (error) {
+        // Concurrent first logins can race on the unique userId index. Retry
+        // the losing operation as an update so both portal slots are retained.
+        if (error?.code !== 11000) throw error;
+
+        return SessionModel.findOneAndUpdate(
+            { userId },
+            { $set: setFields },
+            { ...options, upsert: false }
+        );
+    }
+};
 
 
 /**
@@ -60,6 +105,51 @@ export const updateSessionByUserId = async (userId, { refreshToken }) => {
  * @param {string} userId - The ID of the user for whom to delete the session.
  * @returns {Promise<Object|null>} - The deleted session object or null if not found.
  */
+export const deletePortalRefreshTokenByUserId = async (
+    userId,
+    portalRole = "USER",
+    refreshToken
+) => {
+    const roleKey = String(portalRole).trim().toLowerCase();
+
+    if (!["user", "organizer", "admin"].includes(roleKey)) {
+        throw new Error("Invalid session portal role");
+    }
+
+    const session = await SessionModel.findOne({ userId });
+    if (!session) return null;
+
+    session.set(`refreshTokens.${roleKey}`, undefined);
+
+    if (session.refreshToken && refreshToken) {
+        const legacyTokenMatches = await bcrypt.compare(
+            refreshToken,
+            session.refreshToken
+        );
+
+        if (legacyTokenMatches) {
+            session.refreshToken = undefined;
+        }
+    }
+
+    const remainingPortalToken = ["user", "organizer", "admin"]
+        .map((key) => session.get(`refreshTokens.${key}`))
+        .find(Boolean);
+
+    // refreshToken is required by the legacy schema. If the matching legacy
+    // token was removed but another portal remains, retain that portal's hash
+    // in the legacy field rather than saving an invalid document.
+    if (!session.refreshToken && remainingPortalToken) {
+        session.refreshToken = remainingPortalToken;
+    }
+
+    if (!remainingPortalToken && !session.refreshToken) {
+        return SessionModel.findOneAndDelete({ userId });
+    }
+
+    await session.save();
+    return session;
+};
 export const deleteSessionByUserId = async (userId) => {
     const session = await SessionModel.findOneAndDelete({ userId });
     return session;

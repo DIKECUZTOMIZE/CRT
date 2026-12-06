@@ -1,4 +1,5 @@
-import jwt from "jsonwebtoken";
+﻿import jwt from "jsonwebtoken";
+import crypto from "node:crypto";
 
 import config from "../../config/config.js";
 import { ROLES } from "../../constant/model.constant.js";
@@ -17,8 +18,11 @@ const buildTokenRoles = (role, roles) => {
     const normalizedRoles = normalizeRoles(roles);
     const primaryRole = String(role ?? "").trim().toUpperCase();
 
-    if (primaryRole && !normalizedRoles.includes(primaryRole)) {
-        normalizedRoles.unshift(primaryRole);
+    if (Object.values(ROLES).includes(primaryRole)) {
+        return [
+            primaryRole,
+            ...normalizedRoles.filter((entry) => entry !== primaryRole),
+        ];
     }
 
     if (!normalizedRoles.length) {
@@ -61,6 +65,7 @@ export const generateRefreshToken = (userId, role, roles) => {
             sub: userId,
             role: primaryRole,
             roles: tokenRoles,
+            jti: crypto.randomUUID(),
         },
         config.auth.refreshTokenSecret,
         {

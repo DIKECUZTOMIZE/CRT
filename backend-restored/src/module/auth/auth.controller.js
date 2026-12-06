@@ -1,5 +1,6 @@
 import config from "../../config/config.js";
 import env from "../../config/env.js";
+import { logger } from "../../config/logger.js";
 import passport from "../../config/passport.js";
 import { buildSuccessResponse } from "../../shared/utils/buildSuccessResponse.js";
 import {
@@ -81,15 +82,17 @@ const getCookieSetForRequest = (req) => {
     return config.auth.cookie.user;
 };
 
-const clearAuthCookies = (res) => {
-    const cookieOptions = { path: "/" };
+const clearAuthCookiesForRole = (res, role) => {
+    const roleKey = String(role ?? "").trim().toLowerCase();
+    const cookieOptions = config.auth.cookie[roleKey];
+    if (!cookieOptions) return;
 
-    res.clearCookie("userAccessToken", cookieOptions);
-    res.clearCookie("userRefreshToken", cookieOptions);
-    res.clearCookie("organizerAccessToken", cookieOptions);
-    res.clearCookie("organizerRefreshToken", cookieOptions);
-    res.clearCookie("adminAccessToken", cookieOptions);
-    res.clearCookie("adminRefreshToken", cookieOptions);
+    res.clearCookie(`${roleKey}AccessToken`, { ...cookieOptions.accessToken, path: "/" });
+    res.clearCookie(`${roleKey}RefreshToken`, { ...cookieOptions.refreshToken, path: "/" });
+};
+
+const clearAuthCookies = (res) => {
+    ["USER", "ORGANIZER", "ADMIN"].forEach((role) => clearAuthCookiesForRole(res, role));
 };
 
 const setAuthCookies = (res, accessToken, refreshToken, role) => {
@@ -98,8 +101,6 @@ const setAuthCookies = (res, accessToken, refreshToken, role) => {
     if (normalizedRole === "USER") {
         res.clearCookie("adminAccessToken", { ...config.auth.cookie.admin.accessToken, path: "/" });
         res.clearCookie("adminRefreshToken", { ...config.auth.cookie.admin.refreshToken, path: "/" });
-        res.clearCookie("organizerAccessToken", { ...config.auth.cookie.organizer.accessToken, path: "/" });
-        res.clearCookie("organizerRefreshToken", { ...config.auth.cookie.organizer.refreshToken, path: "/" });
         res.cookie("userAccessToken", accessToken, config.auth.cookie.user.accessToken);
         res.cookie("userRefreshToken", refreshToken, config.auth.cookie.user.refreshToken);
         return;
@@ -115,12 +116,15 @@ const setAuthCookies = (res, accessToken, refreshToken, role) => {
         return;
     }
 
-    res.clearCookie("userAccessToken", { ...config.auth.cookie.user.accessToken, path: "/" });
-    res.clearCookie("userRefreshToken", { ...config.auth.cookie.user.refreshToken, path: "/" });
-    res.clearCookie("adminAccessToken", { ...config.auth.cookie.admin.accessToken, path: "/" });
-    res.clearCookie("adminRefreshToken", { ...config.auth.cookie.admin.refreshToken, path: "/" });
-    res.cookie("organizerAccessToken", accessToken, config.auth.cookie.organizer.accessToken);
-    res.cookie("organizerRefreshToken", refreshToken, config.auth.cookie.organizer.refreshToken);
+    if (normalizedRole === "ORGANIZER") {
+        res.clearCookie("adminAccessToken", { ...config.auth.cookie.admin.accessToken, path: "/" });
+        res.clearCookie("adminRefreshToken", { ...config.auth.cookie.admin.refreshToken, path: "/" });
+        res.cookie("organizerAccessToken", accessToken, config.auth.cookie.organizer.accessToken);
+        res.cookie("organizerRefreshToken", refreshToken, config.auth.cookie.organizer.refreshToken);
+        return;
+    }
+
+    throw new Error("Invalid authentication portal role");
 };
 
 const readCookieValue = (req, cookieName) => {
@@ -211,6 +215,48 @@ const getGoogleLoginRedirect = async (req, res, portal) => {
 
 const getGoogleLoginService = () => globalThis.__CRT_GOOGLE_LOGIN_SERVICE || googleLoginService;
 
+const SAFE_GOOGLE_OAUTH_ERROR_CODES = new Set([
+    "access_denied",
+    "invalid_client",
+    "invalid_grant",
+    "invalid_request",
+    "redirect_uri_mismatch",
+    "unauthorized_client",
+    "EAI_AGAIN",
+    "ECONNREFUSED",
+    "ECONNRESET",
+    "ENOTFOUND",
+    "ETIMEDOUT",
+]);
+
+const SAFE_GOOGLE_OAUTH_STATE_REASONS = new Set([
+    "Missing OAuth state",
+    "Invalid or expired OAuth state",
+    "Expired OAuth state",
+    "OAuth state has already been used",
+    "OAuth portal mismatch",
+]);
+
+const getSafeGoogleOAuthErrorFields = (error) => {
+    const rawName = typeof error?.name === "string" ? error.name : error ? "Error" : null;
+    const errorClass = rawName && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(rawName)
+        ? rawName
+        : error
+            ? "OtherError"
+            : null;
+    const rawCode = error?.code;
+    const errorCode = typeof rawCode === "number" && Number.isSafeInteger(rawCode)
+        ? rawCode
+        : SAFE_GOOGLE_OAUTH_ERROR_CODES.has(rawCode)
+            ? rawCode
+            : undefined;
+
+    return {
+        ...(errorClass ? { errorClass } : {}),
+        ...(errorCode !== undefined ? { errorCode } : {}),
+    };
+};
+
 export const googleLoginController = async (req, res, next) => {
     const requestedPortal = String(req.query?.portal || "user").trim().toLowerCase();
 
@@ -235,6 +281,13 @@ export const googleCallbackController = async (req, res, next) => {
     if (!validation.valid) {
         const redirectPortal = portalFromRequest === "organizer" ? "organizer" : "user";
         const loginPath = redirectPortal === "organizer" ? "/organizer/login" : "/login";
+        const reason = SAFE_GOOGLE_OAUTH_STATE_REASONS.has(validation.reason)
+            ? validation.reason
+            : "Invalid or expired OAuth state";
+        logger.warn(
+            { stage: "google_oauth_state", outcome: "rejected", reason, portal: redirectPortal },
+            "Google OAuth callback rejected"
+        );
         return res.redirect(getFrontendRedirectUrl(loginPath, redirectPortal) + "?error=google_auth_failed");
     }
 
@@ -245,7 +298,27 @@ export const googleCallbackController = async (req, res, next) => {
             if (error || !user) {
                 const redirectPortal = validation.portal === OAUTH_PORTALS.ORGANIZER ? "organizer" : "user";
                 const loginPath = redirectPortal === "organizer" ? "/organizer/login" : "/login";
-                res.redirect(getFrontendRedirectUrl(loginPath, redirectPortal) + "?error=google_auth_failed");
+                const oauthCancelled = String(req.query?.error || "").toLowerCase() === "access_denied";
+                const errorCode = oauthCancelled
+                    ? "google_auth_cancelled"
+                    : validation.portal === OAUTH_PORTALS.ORGANIZER && error?.message === "Organizer account not provisioned"
+                        ? "organizer_account_not_provisioned"
+                        : validation.portal === OAUTH_PORTALS.ORGANIZER && error?.message === "Organizer access required"
+                            ? "organizer_access_required"
+                            : "google_auth_failed";
+                if (validation.portal === OAUTH_PORTALS.ORGANIZER && !oauthCancelled) {
+                    clearAuthCookiesForRole(res, "ORGANIZER");
+                }
+                const log = error ? logger.error.bind(logger) : logger.warn.bind(logger);
+                log(
+                    {
+                        stage: "google_oauth_passport",
+                        outcome: error ? "error" : "missing_user",
+                        ...getSafeGoogleOAuthErrorFields(error),
+                    },
+                    "Google OAuth callback rejected"
+                );
+                res.redirect(getFrontendRedirectUrl(loginPath, redirectPortal) + `?error=${errorCode}`);
                 return resolve();
             }
 
@@ -264,17 +337,13 @@ export const googleCallbackController = async (req, res, next) => {
                 }
 
                 if (requestedPortal === OAUTH_PORTALS.ORGANIZER) {
-                    if (!isOrganizer && !roles.includes("USER")) {
+                    if (!isOrganizer) {
+                        clearAuthCookiesForRole(res, "ORGANIZER");
                         res.redirect(getFrontendRedirectUrl("/organizer/login", "organizer") + "?error=organizer_access_required");
                         return resolve();
                     }
 
-                    if (!isOrganizer && roles.includes("USER")) {
-                        res.redirect(getFrontendRedirectUrl("/organizer/login", "organizer") + "?error=organizer_access_required");
-                        return resolve();
-                    }
-
-                    const data = await getGoogleLoginService()({ user });
+                    const data = await getGoogleLoginService()({ user }, { portalRole: "ORGANIZER" });
                     setAuthCookies(res, data.accessToken, data.refreshToken, "ORGANIZER");
                     res.redirect(getFrontendRedirectUrl("/organizer/dashboard", "organizer"));
                     return resolve();
@@ -282,20 +351,20 @@ export const googleCallbackController = async (req, res, next) => {
 
                 if (requestedPortal === OAUTH_PORTALS.USER) {
                     if (isOrganizer && (normalizedRole === "ORGANIZER" || roles.includes("ORGANIZER"))) {
-                        const data = await getGoogleLoginService()({ user });
+                        const data = await getGoogleLoginService()({ user }, { portalRole: "USER" });
                         setAuthCookies(res, data.accessToken, data.refreshToken, "USER");
                         res.redirect(getFrontendRedirectUrl("/profile", "user"));
                         return resolve();
                     }
 
                     if (!isUser && !isOrganizer) {
-                        const data = await getGoogleLoginService()({ user });
+                        const data = await getGoogleLoginService()({ user }, { portalRole: "USER" });
                         setAuthCookies(res, data.accessToken, data.refreshToken, "USER");
                         res.redirect(getFrontendRedirectUrl("/profile", "user"));
                         return resolve();
                     }
 
-                    const data = await getGoogleLoginService()({ user });
+                    const data = await getGoogleLoginService()({ user }, { portalRole: "USER" });
                     setAuthCookies(res, data.accessToken, data.refreshToken, "USER");
                     res.redirect(getFrontendRedirectUrl("/profile", "user"));
                     return resolve();
@@ -304,8 +373,18 @@ export const googleCallbackController = async (req, res, next) => {
                 res.redirect(getFrontendRedirectUrl("/login", "user") + "?error=google_auth_failed");
                 return resolve();
             } catch (loginError) {
+                logger.error(
+                    {
+                        stage: "google_oauth_login",
+                        ...getSafeGoogleOAuthErrorFields(loginError),
+                    },
+                    "Google OAuth callback failed"
+                );
                 const redirectPortal = validation.portal === OAUTH_PORTALS.ORGANIZER ? "organizer" : "user";
                 const loginPath = redirectPortal === "organizer" ? "/organizer/login" : "/login";
+                if (validation.portal === OAUTH_PORTALS.ORGANIZER) {
+                    clearAuthCookiesForRole(res, "ORGANIZER");
+                }
                 res.redirect(getFrontendRedirectUrl(loginPath, redirectPortal) + "?error=google_auth_failed");
                 return resolve();
             }
@@ -314,8 +393,8 @@ export const googleCallbackController = async (req, res, next) => {
 };
 
 export const loginUserController = async (req, res) => {
-    const data = await loginUserService(req.body);
     const portalRole = resolvePortalCookieRole(req, "USER");
+    const data = await loginUserService(req.body, { portalRole });
 
     setAuthCookies(res, data.accessToken, data.refreshToken, portalRole);
 
@@ -353,14 +432,18 @@ export const resetPasswordWithOtpController = async (req, res) => {
 };
 
 export const logoutUserController = async (req, res) => {
-    const refreshToken = req.cookies.userRefreshToken || req.cookies.organizerRefreshToken || req.cookies.adminRefreshToken || req.headers.authorization?.replace(/^Bearer\s+/i, "");
+    const role = resolvePortalCookieRole(req, "USER");
+    const roleKey = role.toLowerCase();
+    const refreshToken =
+        readCookieValue(req, `${roleKey}RefreshToken`) ||
+        req.headers.authorization?.replace(/^Bearer\s+/i, "");
 
-    await logoutUserService(refreshToken);
-    clearAuthCookies(res);
+    await logoutUserService(refreshToken, role);
+    clearAuthCookiesForRole(res, role);
 
     return buildSuccessResponse(
         res,
-        "User logged out successfully",
+        `${role} logged out successfully`,
         null,
         200
     );
@@ -427,57 +510,26 @@ export const toggleSavedEventController = async (req, res) => {
 };
 
 export const refreshTokenController = async (req, res) => {
+    const role = resolvePortalCookieRole(req, "USER");
+    const roleKey = role.toLowerCase();
     const refreshToken =
-        readCookieValue(req, "userRefreshToken") ||
-        readCookieValue(req, "organizerRefreshToken") ||
-        readCookieValue(req, "adminRefreshToken") ||
+        readCookieValue(req, `${roleKey}RefreshToken`) ||
         req.headers.authorization?.replace(/^Bearer\s+/i, "");
+
     try {
-        const data = await refreshService(refreshToken);
+        const data = await refreshService(refreshToken, role);
 
-        const activeCookieRole =
-            readCookieValue(req, "userRefreshToken") ? "USER" :
-            readCookieValue(req, "adminRefreshToken") ? "ADMIN" :
-            readCookieValue(req, "organizerRefreshToken") ? "ORGANIZER" :
-            (req.cookies?.userRefreshToken ? "USER" :
-            req.cookies?.adminRefreshToken ? "ADMIN" : "ORGANIZER");
-
-        const normalizedRole = String(activeCookieRole).trim().toUpperCase();
-        const role = normalizedRole === "USER" ? "USER" : normalizedRole === "ADMIN" ? "ADMIN" : "ORGANIZER";
-
-        if (role === "USER") {
-            res.clearCookie("organizerAccessToken", { ...config.auth.cookie.organizer.accessToken, path: "/" });
-            res.clearCookie("organizerRefreshToken", { ...config.auth.cookie.organizer.refreshToken, path: "/" });
-            res.clearCookie("adminAccessToken", { ...config.auth.cookie.admin.accessToken, path: "/" });
-            res.clearCookie("adminRefreshToken", { ...config.auth.cookie.admin.refreshToken, path: "/" });
-            res.cookie("userAccessToken", data.accessToken, config.auth.cookie.user.accessToken);
-            res.cookie("userRefreshToken", data.refreshToken, config.auth.cookie.user.refreshToken);
-        } else if (role === "ADMIN") {
-            res.clearCookie("userAccessToken", { ...config.auth.cookie.user.accessToken, path: "/" });
-            res.clearCookie("userRefreshToken", { ...config.auth.cookie.user.refreshToken, path: "/" });
-            res.clearCookie("organizerAccessToken", { ...config.auth.cookie.organizer.accessToken, path: "/" });
-            res.clearCookie("organizerRefreshToken", { ...config.auth.cookie.organizer.refreshToken, path: "/" });
-            res.cookie("adminAccessToken", data.accessToken, config.auth.cookie.admin.accessToken);
-            res.cookie("adminRefreshToken", data.refreshToken, config.auth.cookie.admin.refreshToken);
-        } else {
-            res.clearCookie("userAccessToken", { ...config.auth.cookie.user.accessToken, path: "/" });
-            res.clearCookie("userRefreshToken", { ...config.auth.cookie.user.refreshToken, path: "/" });
-            res.clearCookie("adminAccessToken", { ...config.auth.cookie.admin.accessToken, path: "/" });
-            res.clearCookie("adminRefreshToken", { ...config.auth.cookie.admin.refreshToken, path: "/" });
-            res.cookie("organizerAccessToken", data.accessToken, config.auth.cookie.organizer.accessToken);
-            res.cookie("organizerRefreshToken", data.refreshToken, config.auth.cookie.organizer.refreshToken);
-        }
+        res.cookie(`${roleKey}AccessToken`, data.accessToken, config.auth.cookie[roleKey].accessToken);
+        res.cookie(`${roleKey}RefreshToken`, data.refreshToken, config.auth.cookie[roleKey].refreshToken);
 
         return buildSuccessResponse(
             res,
             "Tokens refreshed successfully",
-            {
-                accessToken: data.accessToken,
-            },
+            { accessToken: data.accessToken },
             200
         );
     } catch (error) {
-        clearAuthCookies(res);
+        clearAuthCookiesForRole(res, role);
         return res.status(401).json({
             success: false,
             message: error?.message || "Invalid or expired refresh token",
