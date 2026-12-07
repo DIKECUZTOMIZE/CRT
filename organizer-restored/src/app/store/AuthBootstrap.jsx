@@ -1,26 +1,19 @@
-import { useEffect } from "react";
+﻿import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
 import { bootstrapAuth } from "../../feature/Auth/state/auth.slice.js";
 
-const AUTH_PATHS = new Set([
-  "/organizer/login",
-  "/organizer/register",
-]);
-
 const AuthBootstrap = ({ children }) => {
   const dispatch = useDispatch();
-  const { status, user } = useSelector((state) => state.auth);
-  const currentPath = typeof window !== "undefined" ? window.location.pathname : "/";
-  const isPublicAuthPath = currentPath === "/" || AUTH_PATHS.has(currentPath);
+  const { status } = useSelector((state) => state.auth);
 
   useEffect(() => {
-    if (status === "idle" && !isPublicAuthPath) {
+    if (status === "idle") {
       dispatch(bootstrapAuth());
     }
-  }, [dispatch, status, isPublicAuthPath]);
+  }, [dispatch, status]);
 
-  if ((status === "idle" || status === "loading") && !isPublicAuthPath) {
+  if (status === "idle" || status === "loading") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 text-sm text-slate-300">
         Verifying organizer session...
