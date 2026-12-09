@@ -212,196 +212,253 @@ test('Organizer refresh rotation atomically preserves the User and legacy refres
   }
 });
 
-test('Organizer logout removes only Organizer token while User session remains', async () => {
-  const originalFindOne = SessionModel.findOne;
-  const originalFindOneAndDelete = SessionModel.findOneAndDelete;
+const makeLogoutQuery = (session) => ({
+  select() {
+    return this;
+  },
+  lean() {
+    return Promise.resolve(session);
+  },
+});
+
+test('Organizer logout atomically removes only the matching Organizer token', async () => {
+  const bcrypt = (await import('bcryptjs')).default;
+  const originals = {
+    findOne: SessionModel.findOne,
+    findOneAndUpdate: SessionModel.findOneAndUpdate,
+    findOneAndDelete: SessionModel.findOneAndDelete,
+  };
 
   try {
-    let deleted = false;
-    let saved = false;
-
+    const organizerHash = await bcrypt.hash('organizer-token', 4);
     const session = {
+      refreshToken: 'legacy-user-hash',
       refreshTokens: {
-        user: 'user-token',
-        organizer: 'organizer-token',
+        user: 'user-token-hash',
+        organizer: organizerHash,
       },
-      get(path) {
-        return path.split('.').reduce((value, key) => value?.[key], this);
-      },
-      set(path, value) {
-        const [parent, key] = path.split('.');
-        this[parent][key] = value;
-      },
-      async save() {
-        saved = true;
-        return this;
+      sessionIds: {
+        organizer: 'organizer-session',
       },
     };
 
-    SessionModel.findOne = async () => session;
+    let captured;
+    SessionModel.findOne = () => makeLogoutQuery(session);
+    SessionModel.findOneAndUpdate = (filter, update, options) => {
+      captured = { filter, update, options };
+      return {
+        lean: async () => ({
+          refreshToken: 'legacy-user-hash',
+          refreshTokens: { user: 'user-token-hash' },
+        }),
+      };
+    };
     SessionModel.findOneAndDelete = async () => {
-      deleted = true;
+      throw new Error('Session must not be deleted');
+    };
+
+    const result = await sessionDao.deletePortalRefreshTokenByUserId(
+      'user-789',
+      'ORGANIZER',
+      'organizer-token'
+    );
+
+    assert.ok(result);
+    assert.equal(captured.filter.userId, 'user-789');
+    assert.equal(captured.filter['refreshTokens.organizer'], organizerHash);
+    assert.equal(captured.update[0].$set['refreshTokens.organizer'], '$$REMOVE');
+    assert.equal(captured.update[0].$set['sessionIds.organizer'], '$$REMOVE');
+    assert.equal(captured.update[0].$set.refreshToken, undefined);
+    assert.equal(captured.options.new, true);
+  } finally {
+    SessionModel.findOne = originals.findOne;
+    SessionModel.findOneAndUpdate = originals.findOneAndUpdate;
+    SessionModel.findOneAndDelete = originals.findOneAndDelete;
+  }
+});
+
+test('User logout atomically preserves Organizer token and promotes it from legacy field', async () => {
+  const bcrypt = (await import('bcryptjs')).default;
+  const originals = {
+    findOne: SessionModel.findOne,
+    findOneAndUpdate: SessionModel.findOneAndUpdate,
+    findOneAndDelete: SessionModel.findOneAndDelete,
+  };
+
+  try {
+    const legacyUserHash = await bcrypt.hash('legacy-user-token', 4);
+    const organizerHash = await bcrypt.hash('organizer-token', 4);
+    const session = {
+      refreshToken: legacyUserHash,
+      refreshTokens: { organizer: organizerHash },
+      sessionIds: { user: 'user-session' },
+    };
+
+    let captured;
+    SessionModel.findOne = () => makeLogoutQuery(session);
+    SessionModel.findOneAndUpdate = (filter, update) => {
+      captured = { filter, update };
+      return {
+        lean: async () => ({
+          refreshToken: organizerHash,
+          refreshTokens: { organizer: organizerHash },
+        }),
+      };
+    };
+    SessionModel.findOneAndDelete = async () => {
+      throw new Error('Session must not be deleted');
+    };
+
+    const result = await sessionDao.deletePortalRefreshTokenByUserId(
+      'user-legacy-1',
+      'USER',
+      'legacy-user-token'
+    );
+
+    assert.ok(result);
+    assert.deepEqual(captured.filter['refreshTokens.user'], { $in: [null] });
+    assert.equal(captured.filter.refreshToken, legacyUserHash);
+    assert.equal(captured.update[0].$set['refreshTokens.user'], '$$REMOVE');
+    assert.ok(
+      JSON.stringify(captured.update[0].$set.refreshToken)
+        .includes('$refreshTokens.organizer')
+    );
+  } finally {
+    SessionModel.findOne = originals.findOne;
+    SessionModel.findOneAndUpdate = originals.findOneAndUpdate;
+    SessionModel.findOneAndDelete = originals.findOneAndDelete;
+  }
+});
+
+test('Logout rejects a refresh token that does not match the selected portal', async () => {
+  const bcrypt = (await import('bcryptjs')).default;
+  const originals = {
+    findOne: SessionModel.findOne,
+    findOneAndUpdate: SessionModel.findOneAndUpdate,
+    findOneAndDelete: SessionModel.findOneAndDelete,
+  };
+
+  try {
+    const organizerHash = await bcrypt.hash('real-organizer-token', 4);
+    const session = {
+      refreshToken: organizerHash,
+      refreshTokens: { organizer: organizerHash },
+      sessionIds: { organizer: 'organizer-session' },
+    };
+
+    let updateCalled = false;
+    SessionModel.findOne = () => makeLogoutQuery(session);
+    SessionModel.findOneAndUpdate = async () => {
+      updateCalled = true;
+      return session;
+    };
+    SessionModel.findOneAndDelete = async () => null;
+
+    const result = await sessionDao.deletePortalRefreshTokenByUserId(
+      'user-legacy-2',
+      'ORGANIZER',
+      'wrong-token'
+    );
+
+    assert.equal(result, null);
+    assert.equal(updateCalled, false);
+  } finally {
+    SessionModel.findOne = originals.findOne;
+    SessionModel.findOneAndUpdate = originals.findOneAndUpdate;
+    SessionModel.findOneAndDelete = originals.findOneAndDelete;
+  }
+});
+
+test('Organizer logout cannot clear a non-matching legacy User token', async () => {
+  const bcrypt = (await import('bcryptjs')).default;
+  const originals = {
+    findOne: SessionModel.findOne,
+    findOneAndUpdate: SessionModel.findOneAndUpdate,
+    findOneAndDelete: SessionModel.findOneAndDelete,
+  };
+
+  try {
+    const legacyUserHash = await bcrypt.hash('legacy-user-token-2', 4);
+    const session = {
+      refreshToken: legacyUserHash,
+      refreshTokens: {},
+      sessionIds: {},
+    };
+
+    let updateCalled = false;
+    SessionModel.findOne = () => makeLogoutQuery(session);
+    SessionModel.findOneAndUpdate = async () => {
+      updateCalled = true;
+      return session;
+    };
+    SessionModel.findOneAndDelete = async () => null;
+
+    const result = await sessionDao.deletePortalRefreshTokenByUserId(
+      'user-legacy-3',
+      'ORGANIZER',
+      'different-organizer-token'
+    );
+
+    assert.equal(result, null);
+    assert.equal(updateCalled, false);
+  } finally {
+    SessionModel.findOne = originals.findOne;
+    SessionModel.findOneAndUpdate = originals.findOneAndUpdate;
+    SessionModel.findOneAndDelete = originals.findOneAndDelete;
+  }
+});
+
+test('Last-portal logout uses a conditional delete that cannot delete a newly refreshed session', async () => {
+  const bcrypt = (await import('bcryptjs')).default;
+  const originals = {
+    findOne: SessionModel.findOne,
+    findOneAndUpdate: SessionModel.findOneAndUpdate,
+    findOneAndDelete: SessionModel.findOneAndDelete,
+  };
+
+  try {
+    const organizerHash = await bcrypt.hash('last-organizer-token', 4);
+    const session = {
+      refreshToken: organizerHash,
+      refreshTokens: { organizer: organizerHash },
+      sessionIds: { organizer: 'organizer-session' },
+    };
+
+    let deleteFilter;
+    const updatedSession = {
+      refreshTokens: {},
+      sessionIds: {},
+    };
+
+    SessionModel.findOne = () => makeLogoutQuery(session);
+    SessionModel.findOneAndUpdate = () => ({
+      lean: async () => updatedSession,
+    });
+
+    // Simulate a concurrent refresh: the conditional delete no longer matches.
+    SessionModel.findOneAndDelete = async (filter) => {
+      deleteFilter = filter;
       return null;
     };
 
-    await sessionDao.deletePortalRefreshTokenByUserId('user-789', 'ORGANIZER');
-
-    assert.equal(saved, true);
-    assert.equal(deleted, false);
-    assert.equal(session.refreshTokens.organizer, undefined);
-    assert.equal(session.refreshTokens.user, 'user-token');
-  } finally {
-    SessionModel.findOne = originalFindOne;
-    SessionModel.findOneAndDelete = originalFindOneAndDelete;
-  }
-});
-
-test('User logout removes only User token while Organizer session remains', async () => {
-  const originalFindOne = SessionModel.findOne;
-  const originalFindOneAndDelete = SessionModel.findOneAndDelete;
-
-  try {
-    let deleted = false;
-    const session = {
-      refreshTokens: {
-        user: 'user-token',
-        organizer: 'organizer-token',
-      },
-      get(path) {
-        return path.split('.').reduce((value, key) => value?.[key], this);
-      },
-      set(path, value) {
-        const [parent, key] = path.split('.');
-        this[parent][key] = value;
-      },
-      async save() {
-        return this;
-      },
-    };
-
-    SessionModel.findOne = async () => session;
-    SessionModel.findOneAndDelete = async () => {
-      deleted = true;
-      return null;
-    };
-
-    await sessionDao.deletePortalRefreshTokenByUserId('user-789', 'USER');
-
-    assert.equal(deleted, false);
-    assert.equal(session.refreshTokens.user, undefined);
-    assert.equal(session.refreshTokens.organizer, 'organizer-token');
-  } finally {
-    SessionModel.findOne = originalFindOne;
-    SessionModel.findOneAndDelete = originalFindOneAndDelete;
-  }
-});
-
-test('User logout clears matching legacy User token but preserves Organizer token', async () => {
-  const originalFindOne = SessionModel.findOne;
-  const originalFindOneAndDelete = SessionModel.findOneAndDelete;
-
-  try {
-    const session = {
-      refreshToken: await (await import('bcryptjs')).default.hash('legacy-user-token', 4),
-      refreshTokens: {
-        organizer: await (await import('bcryptjs')).default.hash('organizer-token', 4),
-      },
-      get(path) {
-        return path.split('.').reduce((value, key) => value?.[key], this);
-      },
-      set(path, value) {
-        const [parent, key] = path.split('.');
-        this[parent][key] = value;
-      },
-      async save() { return this; },
-    };
-
-    SessionModel.findOne = async () => session;
-    SessionModel.findOneAndDelete = async () => {
-      throw new Error('Session must not be deleted');
-    };
-
-    await sessionDao.deletePortalRefreshTokenByUserId(
-      'user-legacy-1', 'USER', 'legacy-user-token'
+    const result = await sessionDao.deletePortalRefreshTokenByUserId(
+      'user-last-session',
+      'ORGANIZER',
+      'last-organizer-token'
     );
 
-    assert.equal(
-      session.refreshToken,
-      session.refreshTokens.organizer
-    );
-    assert.ok(session.refreshTokens.organizer);
+    assert.equal(result, updatedSession);
+    assert.ok(deleteFilter);
+    assert.equal(deleteFilter.userId, 'user-last-session');
+
+    for (const role of ['user', 'organizer', 'admin']) {
+      assert.deepEqual(deleteFilter[`refreshTokens.${role}`], { $in: [null] });
+    }
+
+    assert.deepEqual(deleteFilter.refreshToken, { $in: [null] });
   } finally {
-    SessionModel.findOne = originalFindOne;
-    SessionModel.findOneAndDelete = originalFindOneAndDelete;
-  }
-});
-
-test('User logout preserves a legacy Organizer token that does not match', async () => {
-  const originalFindOne = SessionModel.findOne;
-  const originalFindOneAndDelete = SessionModel.findOneAndDelete;
-
-  try {
-    const legacyHash = await (await import('bcryptjs')).default.hash('legacy-organizer-token', 4);
-    const session = {
-      refreshToken: legacyHash,
-      refreshTokens: {},
-      get(path) {
-        return path.split('.').reduce((value, key) => value?.[key], this);
-      },
-      set(path, value) {
-        const [parent, key] = path.split('.');
-        this[parent][key] = value;
-      },
-      async save() { return this; },
-    };
-
-    SessionModel.findOne = async () => session;
-    SessionModel.findOneAndDelete = async () => {
-      throw new Error('Session must not be deleted');
-    };
-
-    await sessionDao.deletePortalRefreshTokenByUserId(
-      'user-legacy-2', 'USER', 'different-user-token'
-    );
-
-    assert.equal(session.refreshToken, legacyHash);
-  } finally {
-    SessionModel.findOne = originalFindOne;
-    SessionModel.findOneAndDelete = originalFindOneAndDelete;
-  }
-});
-
-test('Organizer logout preserves a legacy User token that does not match', async () => {
-  const originalFindOne = SessionModel.findOne;
-  const originalFindOneAndDelete = SessionModel.findOneAndDelete;
-
-  try {
-    const legacyHash = await (await import('bcryptjs')).default.hash('legacy-user-token-2', 4);
-    const session = {
-      refreshToken: legacyHash,
-      refreshTokens: {},
-      get(path) {
-        return path.split('.').reduce((value, key) => value?.[key], this);
-      },
-      set(path, value) {
-        const [parent, key] = path.split('.');
-        this[parent][key] = value;
-      },
-      async save() { return this; },
-    };
-
-    SessionModel.findOne = async () => session;
-    SessionModel.findOneAndDelete = async () => {
-      throw new Error('Session must not be deleted');
-    };
-
-    await sessionDao.deletePortalRefreshTokenByUserId(
-      'user-legacy-3', 'ORGANIZER', 'different-organizer-token'
-    );
-
-    assert.equal(session.refreshToken, legacyHash);
-  } finally {
-    SessionModel.findOne = originalFindOne;
-    SessionModel.findOneAndDelete = originalFindOneAndDelete;
+    SessionModel.findOne = originals.findOne;
+    SessionModel.findOneAndUpdate = originals.findOneAndUpdate;
+    SessionModel.findOneAndDelete = originals.findOneAndDelete;
   }
 });

@@ -31,6 +31,8 @@ eventRouter.post(
 
 eventRouter.use(authMiddleware, requireRole("ORGANIZER", "ADMIN"));
 
+
+console.log("Event routes loaded successfully.");
 eventRouter.get("/", asyncHandle(getOrganizerEventsController));
 eventRouter.get("/:id", asyncHandle(getOrganizerEventByIdController));
 eventRouter.post(

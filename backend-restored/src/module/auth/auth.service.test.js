@@ -9,7 +9,9 @@ import { ROLES } from "../../constant/model.constant.js";
 
 const USER_ID = "507f1f77bcf86cd799439011";
 
-const createFixture = (t) => {
+const createFixture = async (t) => {
+    const bcrypt = (await import("bcryptjs")).default;
+
     const userToken = token.generateRefreshToken(
         USER_ID,
         ROLES.USER,
@@ -22,17 +24,23 @@ const createFixture = (t) => {
         [ROLES.USER, ROLES.ORGANIZER]
     );
 
+    const userHash = await bcrypt.hash(userToken, 4);
+    const organizerHash = await bcrypt.hash(organizerToken, 4);
+
     const session = {
         userId: USER_ID,
-        refreshToken: userToken,
+        refreshToken: userHash,
         refreshTokens: {
-            user: userToken,
-            organizer: organizerToken,
+            user: userHash,
+            organizer: organizerHash,
         },
         expiresAt: new Date(Date.now() + 60 * 60 * 1000),
 
         comparePortalRefreshToken: async (candidate, role) =>
-            session.refreshTokens[String(role).toLowerCase()] === candidate,
+            bcrypt.compare(
+                candidate,
+                session.refreshTokens[String(role).toLowerCase()]
+            ),
 
         save: async () => session,
     };
@@ -43,7 +51,22 @@ const createFixture = (t) => {
         roles: [ROLES.USER, ROLES.ORGANIZER],
     };
 
-    t.mock.method(SessionModel, "findOne", async () => session);
+    let findOneCalls = 0;
+
+    t.mock.method(SessionModel, "findOne", () => {
+        findOneCalls += 1;
+
+        if (findOneCalls === 1) {
+            return Promise.resolve(session);
+        }
+
+        return {
+            select() {
+                return this;
+            },
+            lean: async () => session,
+        };
+    });
 
     t.mock.method(SessionModel, "findOneAndUpdate", async (_filter, update) => {
         for (const [path, value] of Object.entries(update.$set)) {
@@ -64,9 +87,8 @@ const createFixture = (t) => {
 
     return { session, userToken, organizerToken };
 };
-
 test("USER refresh rotates only USER token", async (t) => {
-    const { session, userToken, organizerToken } = createFixture(t);
+    const { session, userToken, organizerToken } = await createFixture(t);
 
     const result = await authService.refreshService(
         userToken,
@@ -79,7 +101,7 @@ test("USER refresh rotates only USER token", async (t) => {
 
     const bcrypt = (await import("bcryptjs")).default;
     assert.equal(await bcrypt.compare(result.refreshToken, session.refreshTokens.user), true);
-    assert.equal(session.refreshTokens.organizer, organizerToken);
+    assert.equal(await bcrypt.compare(organizerToken, session.refreshTokens.organizer), true);
     assert.equal(await bcrypt.compare(result.refreshToken, session.refreshToken), true);
 
     assert.equal(
@@ -89,7 +111,7 @@ test("USER refresh rotates only USER token", async (t) => {
 });
 
 test("ORGANIZER refresh preserves USER token", async (t) => {
-    const { session, userToken, organizerToken } = createFixture(t);
+    const { session, userToken, organizerToken } = await createFixture(t);
 
     const result = await authService.refreshService(
         organizerToken,
@@ -102,8 +124,8 @@ test("ORGANIZER refresh preserves USER token", async (t) => {
 
     const bcrypt = (await import("bcryptjs")).default;
     assert.equal(await bcrypt.compare(result.refreshToken, session.refreshTokens.organizer), true);
-    assert.equal(session.refreshTokens.user, userToken);
-    assert.equal(session.refreshToken, userToken);
+    assert.equal(await bcrypt.compare(userToken, session.refreshTokens.user), true);
+    assert.equal(await bcrypt.compare(userToken, session.refreshToken), true);
 
     assert.equal(
         token.verifyRefreshToken(result.refreshToken).role,

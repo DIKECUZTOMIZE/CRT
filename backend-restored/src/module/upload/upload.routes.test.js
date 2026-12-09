@@ -15,6 +15,7 @@ const [
   { default: jwt },
   { default: uploadRouter },
   { default: errorHandleMiddleware },
+  { default: SessionModel },
   { default: config },
 ] = await Promise.all([
   import("express"),
@@ -22,15 +23,19 @@ const [
   import("jsonwebtoken"),
   import("./upload.routes.js"),
   import("../../middleware/errorHandle.middleware.js"),
+  import("../../model/session.model.js"),
   import("../../config/config.js"),
 ]);
 
+const sessionId = "upload-test-session";
+
 const accessToken = jwt.sign(
-  { sub: "upload-test-user", role: "USER", roles: ["USER"] },
+  { sub: "upload-test-user", sid: sessionId, role: "USER", roles: ["USER"] },
   config.auth.accessTokenSecret
 );
 
 const startTestServer = async (t) => {
+  t.mock.method(SessionModel, "findOne", async () => ({ sessionIds: { user: sessionId } }));
   const app = express();
   app.use(uploadRouter);
   app.use(errorHandleMiddleware);

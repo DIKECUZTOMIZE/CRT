@@ -202,7 +202,7 @@ test("user callback without portal query param follows the state-bound user port
         };
 
         await googleCallbackController(req, res, () => {});
-        assert.match(redirectUrl, /\/profile$/);
+        assert.equal(new URL(redirectUrl).pathname, "/");
     } finally {
         passport.authenticate = originalAuthenticate;
         if (typeof originalGoogleLoginService === "undefined") {

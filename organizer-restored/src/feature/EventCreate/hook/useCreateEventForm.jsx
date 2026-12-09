@@ -595,7 +595,7 @@ export const useCreateEventForm = (eventId = null) => {
     mode: "onTouched",
   });
 
-  const { control, handleSubmit, formState, reset } = methods;
+  const { control, handleSubmit, formState, reset, getValues } = methods;
 
   const entryArray = useFieldArray({ control, name: "entries" });
   const prizeArray = useFieldArray({ control, name: "prizes" });
@@ -638,6 +638,11 @@ export const useCreateEventForm = (eventId = null) => {
 
   const onSubmit = async (formData) => {
     try {
+      if (getValues("isImageUploading")) {
+        toast.error("Please wait for image upload to finish.");
+        return;
+      }
+
       const payload = sanitizeEventPayload(formData);
 
       if (eventId) {

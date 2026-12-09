@@ -68,70 +68,76 @@ if (env.GOOGLE_CLIENT_ID) passport.use(
                 }
 
                 let user = await userDao.getUserByGoogleId(profile.id);
+                let matchedByEmail = false;
 
                 if (!user) {
                     user = await userDao.getUserByEmailOrUsername({ email });
+                    matchedByEmail = Boolean(user);
                 }
 
-                if (portal === OAUTH_PORTALS.ORGANIZER) {
-                    const roles = Array.isArray(user?.roles) ? user.roles : [];
-                    const normalizedRole = String(user?.role ?? "").trim().toUpperCase();
-                    const normalizedRoles = roles.map((role) => String(role ?? "").trim().toUpperCase());
-
-                    if (!user) {
-                        return done(new Error("Organizer access required"), null);
-                    }
-
-                    if (normalizedRole === "ADMIN" || normalizedRoles.includes("ADMIN")) {
-                        return done(new Error("Admin accounts cannot use Google OAuth"), null);
-                    }
-
-                    if (normalizedRole !== "ORGANIZER" && !normalizedRoles.includes("ORGANIZER")) {
-                        return done(new Error("Organizer access required"), null);
-                    }
+                if (matchedByEmail && profile?._json?.email_verified !== true) {
+                    return done(new Error("Google email must be verified to link this account"), null);
                 }
 
-                if (user && String(user.role ?? "").trim().toUpperCase() === "ADMIN") {
-                    return done(new Error("Admin accounts cannot use Google OAuth"), null);
-                }
+                const portalRole = portal === OAUTH_PORTALS.ORGANIZER
+                    ? ROLES.ORGANIZER
+                    : ROLES.USER;
+
+                const normalizeRole = (role) =>
+                    String(role ?? "").trim().toUpperCase();
 
                 if (!user) {
-                    if (portal === OAUTH_PORTALS.USER) {
-                        user = await userDao.createUser({
-                            username: buildGoogleUsername(profile, email),
-                            email,
-                            password: "",
-                            role: ROLES.USER,
-                            roles: [ROLES.USER, ROLES.ORGANIZER],
-                            googleId: profile.id,
-                            fullName: profile.displayName || "Google User",
-                            avatar: profile.photos?.[0]?.value || "",
-                        });
-                    } else {
+                    if (portal !== OAUTH_PORTALS.USER) {
                         return done(new Error("Organizer access required"), null);
                     }
+
+                    user = await userDao.createUser({
+                        username: buildGoogleUsername(profile, email),
+                        email,
+                        password: "",
+                        role: ROLES.USER,
+                        roles: [ROLES.USER],
+                        googleId: profile.id,
+                        fullName: profile.displayName || "Google User",
+                        avatar: profile.photos?.[0]?.value || "",
+                    });
                 }
 
-                if (user && user.googleId && user.googleId !== profile.id) {
-                    return done(new Error("This Google account is already linked to another user"), null);
+                if (user.googleId && user.googleId !== profile.id) {
+                    return done(
+                        new Error("This Google account is already linked to another user"),
+                        null
+                    );
                 }
 
-                const nextRoles = [...new Set([
-                    ...(Array.isArray(user.roles) ? user.roles : []),
-                    user.role,
-                    ROLES.USER,
-                    ROLES.ORGANIZER,
-                ])].map((entry) => String(entry ?? "").trim().toUpperCase()).filter((entry) => entry && Object.values(ROLES).includes(entry));
+                const existingRoles = new Set([
+                    normalizeRole(user.role),
+                    ...(Array.isArray(user.roles)
+                        ? user.roles.map(normalizeRole)
+                        : []),
+                ].filter(Boolean));
 
-                if (!user.role || !Object.values(ROLES).includes(String(user.role ?? "").trim().toUpperCase())) {
-                    user.role = ROLES.USER;
-                }
-
-                if (user.role === ROLES.ADMIN) {
+                if (existingRoles.has(ROLES.ADMIN)) {
                     return done(new Error("Admin accounts cannot use Google OAuth"), null);
                 }
 
-                user.roles = nextRoles;
+                if (
+                    portalRole === ROLES.ORGANIZER &&
+                    !existingRoles.has(ROLES.ORGANIZER)
+                ) {
+                    return done(new Error("Organizer access required"), null);
+                }
+
+                if (
+                    portalRole === ROLES.USER &&
+                    !existingRoles.has(ROLES.USER) &&
+                    !existingRoles.has(ROLES.ORGANIZER)
+                ) {
+                    return done(new Error("User access required"), null);
+                }
+
+                user.roles = [...existingRoles]
+                    .filter((entry) => Object.values(ROLES).includes(entry));
                 if (!user.googleId) {
                     user.googleId = profile.id;
                 }

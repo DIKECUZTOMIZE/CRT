@@ -270,15 +270,22 @@ export const registerUserService = async (
     const normalizedRoles = Array.isArray(roles) && roles.length
         ? roles
         : [role || user.role || ROLES.USER];
-    const accessToken = token.generateAccessToken(user._id, user.role || role || ROLES.USER, normalizedRoles);
-
+    const sessionId = new mongoose.Types.ObjectId().toString();
     const refreshToken = token.generateRefreshToken(user._id, user.role || role || ROLES.USER, normalizedRoles);
 
     await createSession({
         userId: user._id,
         refreshToken,
         portalRole,
+        sessionId,
     });
+
+    const accessToken = token.generateAccessToken(
+        user._id,
+        user.role || role || ROLES.USER,
+        normalizedRoles,
+        sessionId
+    );
 
 
 
@@ -318,9 +325,12 @@ export const buildUserPayload = (user) => {
 };
 
 const createSessionForUser = async (userId, refreshToken, portalRole = ROLES.USER) => {
+    const sessionId = new mongoose.Types.ObjectId().toString();
+
     const session = await sessionDao.updateSessionByUserId(userId, {
         refreshToken,
         portalRole,
+        sessionId,
     });
 
     if (!session) {
@@ -328,8 +338,11 @@ const createSessionForUser = async (userId, refreshToken, portalRole = ROLES.USE
             userId,
             refreshToken,
             portalRole,
+            sessionId,
         });
     }
+
+    return sessionId;
 };
 
 export const googleLoginService = async ({ user }, { portalRole = ROLES.USER } = {}) => {
@@ -353,10 +366,14 @@ export const googleLoginService = async ({ user }, { portalRole = ROLES.USER } =
         throw new AppError("Access to this portal is not authorized", 403);
     }
 
-    const accessToken = token.generateAccessToken(user._id, normalizedPortalRole, roles);
     const refreshToken = token.generateRefreshToken(user._id, normalizedPortalRole, roles);
-
-    await createSessionForUser(user._id, refreshToken, normalizedPortalRole);
+    const sessionId = await createSessionForUser(user._id, refreshToken, normalizedPortalRole);
+    const accessToken = token.generateAccessToken(
+        user._id,
+        normalizedPortalRole,
+        roles,
+        sessionId
+    );
 
     return {
         user: buildUserPayload(user),
@@ -404,10 +421,14 @@ export const loginUserService = async ({ email, password }, { portalRole = ROLES
         throw new AppError("Access to this portal is not authorized", 403);
     }
 
-    const accessToken = token.generateAccessToken(user._id, normalizedPortalRole, roles);
     const refreshToken = token.generateRefreshToken(user._id, normalizedPortalRole, roles);
-
-    await createSessionForUser(user._id, refreshToken, normalizedPortalRole);
+    const sessionId = await createSessionForUser(user._id, refreshToken, normalizedPortalRole);
+    const accessToken = token.generateAccessToken(
+        user._id,
+        normalizedPortalRole,
+        roles,
+        sessionId
+    );
 
     user = buildUserPayload(user);
 
@@ -452,73 +473,82 @@ export const refreshService = async (refreshToken, portalRole = ROLES.USER) => {
         throw new UnauthorizedError("Invalid authentication portal");
     }
 
+    let decoded;
     try {
-        const decoded = token.verifyRefreshToken(refreshToken);
-        const tokenPortalRole = String(decoded.role ?? "").trim().toUpperCase();
-
-        if (tokenPortalRole !== normalizedPortalRole) {
-            throw new UnauthorizedError("Refresh token does not belong to this portal");
-        }
-
-        const session = await sessionDao.getSessionByUserId(decoded.sub);
-
-        if (!session || session.expiresAt <= new Date()) {
-            throw new UnauthorizedError("Session not found or expired");
-        }
-
-        const isRefreshTokenValid =
-            await session.comparePortalRefreshToken(refreshToken, normalizedPortalRole);
-
-        if (!isRefreshTokenValid) {
-            throw new UnauthorizedError("Invalid refresh token");
-        }
-
-        const user = await UserModel.findById(decoded.sub).lean();
-        if (!user) {
-            throw new UnauthorizedError("User not found");
-        }
-
-        const roles = [...new Set([
-            user.role,
-            ...(Array.isArray(user.roles) ? user.roles : []),
-        ]
-            .filter(Boolean)
-            .map((role) => String(role).trim().toUpperCase()))];
-
-        const normalizedRoles = roles.map((role) => String(role).trim().toUpperCase());
-        if (!normalizedRoles.includes(normalizedPortalRole)) {
-            throw new UnauthorizedError("User is not authorized for this portal");
-        }
-
-        const newAccessToken = token.generateAccessToken(
-            decoded.sub,
-            normalizedPortalRole,
-            normalizedRoles
-        );
-        const newRefreshToken = token.generateRefreshToken(
-            decoded.sub,
-            normalizedPortalRole,
-            normalizedRoles
-        );
-
-        await sessionDao.updateSessionByUserId(decoded.sub, {
-            refreshToken: newRefreshToken,
-            portalRole: normalizedPortalRole,
-        });
-
-        return {
-            accessToken: newAccessToken,
-            refreshToken: newRefreshToken,
-        };
-    } catch (error) {
-        if (error instanceof UnauthorizedError) {
-            throw error;
-        }
-
+        decoded = token.verifyRefreshToken(refreshToken);
+    } catch {
         throw new UnauthorizedError("Invalid or expired refresh token");
     }
-};
 
+    const tokenPortalRole = String(decoded.role ?? "").trim().toUpperCase();
+    if (tokenPortalRole !== normalizedPortalRole) {
+        throw new UnauthorizedError("Refresh token does not belong to this portal");
+    }
+
+    const session = await sessionDao.getSessionByUserId(decoded.sub);
+
+    if (!session || session.expiresAt <= new Date()) {
+        throw new UnauthorizedError("Session not found or expired");
+    }
+
+    const isRefreshTokenValid =
+        await session.comparePortalRefreshToken(refreshToken, normalizedPortalRole);
+
+    if (!isRefreshTokenValid) {
+        throw new UnauthorizedError("Invalid refresh token");
+    }
+
+    const user = await UserModel.findById(decoded.sub).lean();
+    if (!user) {
+        throw new UnauthorizedError("User not found");
+    }
+
+    const roles = [...new Set([
+        user.role,
+        ...(Array.isArray(user.roles) ? user.roles : []),
+    ]
+        .filter(Boolean)
+        .map((role) => String(role).trim().toUpperCase()))];
+
+    if (!roles.includes(normalizedPortalRole)) {
+        throw new UnauthorizedError("User is not authorized for this portal");
+    }
+
+    const roleKey = normalizedPortalRole.toLowerCase();
+    const sessionId =
+        session.get?.(`sessionIds.${roleKey}`) ||
+        session.sessionIds?.[roleKey] ||
+        new mongoose.Types.ObjectId().toString();
+
+    const newRefreshToken = token.generateRefreshToken(
+        decoded.sub,
+        normalizedPortalRole,
+        roles
+    );
+
+    const rotatedSession = await sessionDao.updateSessionByUserId(decoded.sub, {
+        refreshToken: newRefreshToken,
+        portalRole: normalizedPortalRole,
+        sessionId,
+        expectedRefreshToken: refreshToken,
+    });
+
+    if (!rotatedSession) {
+        throw new UnauthorizedError("Refresh token is no longer valid");
+    }
+
+    const newAccessToken = token.generateAccessToken(
+        decoded.sub,
+        normalizedPortalRole,
+        roles,
+        sessionId
+    );
+
+    return {
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+    };
+};
 const normalizeUserLocation = (value = {}) => {
     const source = value && typeof value === "object" ? value : {};
     const nextCountry = String(source.country || "India").trim() || "India";
@@ -753,21 +783,23 @@ export const organizerHandoffService = async (userId) => {
     await user.save();
 
     const normalizedRoles = getNormalizedUserRoles(user);
-    const accessToken = token.generateAccessToken(
-        user._id,
-        ROLES.ORGANIZER,
-        normalizedRoles
-    );
     const refreshToken = token.generateRefreshToken(
         user._id,
         ROLES.ORGANIZER,
         normalizedRoles
     );
 
-    await createSessionForUser(
+    const sessionId = await createSessionForUser(
         user._id,
         refreshToken,
         ROLES.ORGANIZER
+    );
+
+    const accessToken = token.generateAccessToken(
+        user._id,
+        ROLES.ORGANIZER,
+        normalizedRoles,
+        sessionId
     );
 
     return {

@@ -163,7 +163,7 @@ export const getOrganizerProfile = async (user = null) => {
     }
   } catch (profileError) {
     try {
-      const currentUserResponse = await apiClient.get("/api/auth/current-user");
+      const currentUserResponse = await apiClient.get("/api/auth/current-user", { params: { portal: "organizer" } });
       const payload = currentUserResponse?.data?.data?.user || currentUserResponse?.data?.user || null;
 
       if (payload) {

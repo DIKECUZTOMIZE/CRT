@@ -4,7 +4,10 @@ import { Link, useNavigate } from "react-router";
 import { useDispatch } from "react-redux";
 import { toast } from "sonner";
 
-import { registerOrganizerAccount } from "../feature/Auth/state/auth.slice.js";
+import {
+  activateOrganizerAccess,
+  registerOrganizerAccount,
+} from "../feature/Auth/state/auth.slice.js";
 
 const strongPasswordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,128}$/;
 const passwordRequirementsMessage = "Password is too weak. Please use at least 12 characters with a mix of letters, numbers, and special characters.";
@@ -71,6 +74,30 @@ const OrganizerRegister = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [handoffLoading, setHandoffLoading] = useState(false);
+
+  const handleExistingUserHandoff = async () => {
+    setError("");
+    toast.dismiss();
+    setHandoffLoading(true);
+
+    try {
+      const user = await dispatch(activateOrganizerAccess()).unwrap();
+
+      if (!user) {
+        throw new Error("Organizer access could not be confirmed");
+      }
+
+      toast.success("Organizer access activated successfully.");
+      navigate("/organizer/dashboard", { replace: true });
+    } catch (err) {
+      const message = String(err || "Unable to activate Organizer access");
+      setError(message);
+      toast.error(message);
+    } finally {
+      setHandoffLoading(false);
+    }
+  };
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -192,6 +219,32 @@ const OrganizerRegister = () => {
 
             <div className="mb-6">
               <h1 className="text-3xl font-black tracking-tight text-white">Create Organizer Account</h1>
+            </div>
+
+            <div className="mb-5 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-4">
+
+              <p className="text-sm text-slate-300">
+
+                Already have a User account? Activate Organizer access without creating another account.
+
+              </p>
+
+              <button
+
+                type="button"
+
+                onClick={handleExistingUserHandoff}
+
+                disabled={handoffLoading || loading}
+
+                className="mt-3 h-11 w-full rounded-xl border border-emerald-500/50 font-semibold text-emerald-300 transition hover:bg-emerald-500/10 disabled:opacity-60"
+
+              >
+
+                {handoffLoading ? "Activating Organizer access..." : "Continue with existing User account"}
+
+              </button>
+
             </div>
 
             <form noValidate onSubmit={handleSubmit} className="space-y-5">

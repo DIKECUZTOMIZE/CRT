@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 
-export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 export const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 
 const sessionSchema = new mongoose.Schema({
@@ -21,10 +21,15 @@ const sessionSchema = new mongoose.Schema({
         organizer: { type: String, default: undefined },
         admin: { type: String, default: undefined },
     },
+        sessionIds: {
+        user: { type: String, default: undefined },
+        organizer: { type: String, default: undefined },
+        admin: { type: String, default: undefined },
+    },
     expiresAt: {
         type: Date,
         default: () => new Date(Date.now() + SESSION_TTL_MS),
-        expires: SESSION_TTL_SECONDS,
+        expires: 0,
     }
 }, {
     timestamps: true

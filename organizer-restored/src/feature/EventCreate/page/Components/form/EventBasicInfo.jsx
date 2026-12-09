@@ -31,8 +31,12 @@ export default function EventBasicInfo() {
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setValue("isImageUploading", true);
+
     try {
       const uploadedUrl = await uploadEventImage(file);
+      if (!uploadedUrl) throw new Error("Image upload did not return a URL");
+
       setValue(fieldName, uploadedUrl, {
         shouldDirty: true,
         shouldValidate: true,
@@ -40,9 +44,10 @@ export default function EventBasicInfo() {
     } catch (error) {
       console.error("Image upload failed:", error);
       toast.error(error.message || "Image upload failed");
+    } finally {
+      setValue("isImageUploading", false);
     }
   };
-
   // Dynamic values watching
   const titleValue = watch("title") || "";
   const eventMode = watch("eventMode");

@@ -1,6 +1,6 @@
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 
-import { getCurrentUser, login, logout, registerOrganizer } from "../api/auth.api.js";
+import { getCurrentUser, handoffToOrganizer, login, logout, registerOrganizer } from "../api/auth.api.js";
 
 const hasPortalRole = (user, expectedRole) => {
   if (!user || typeof user !== "object") {
@@ -89,6 +89,24 @@ export const registerOrganizerAccount = createAsyncThunk(
   }
 );
 
+export const activateOrganizerAccess = createAsyncThunk(
+  "auth/organizerHandoff",
+  async (_, { rejectWithValue }) => {
+    try {
+      const result = await handoffToOrganizer();
+      const user = extractUserFromResponse(result);
+      const safeUser = user && hasPortalRole(user, "ORGANIZER") ? user : null;
+
+      if (!safeUser) {
+        return rejectWithValue("Organizer access could not be confirmed");
+      }
+
+      return safeUser;
+    } catch (error) {
+      return rejectWithValue(error.message);
+    }
+  }
+);
 export const logoutUser = createAsyncThunk(
   "auth/logout",
   async (_, { rejectWithValue }) => {
@@ -103,7 +121,13 @@ export const logoutUser = createAsyncThunk(
 const authSlice = createSlice({
   name: "auth",
   initialState,
-  reducers: {},
+  reducers: {
+    organizerSessionExpired: (state) => {
+      state.status = "unauthenticated";
+      state.user = null;
+      state.error = "Organizer session expired. Please log in again.";
+    },
+  },
   extraReducers: (builder) => {
     builder
       .addCase(bootstrapAuth.pending, (state) => {
@@ -148,7 +172,20 @@ const authSlice = createSlice({
         state.user = null;
         state.error = action.payload;
       })
-      .addCase(logoutUser.fulfilled, (state) => {
+      .addCase(activateOrganizerAccess.pending, (state) => {
+        state.status = "loading";
+        state.error = null;
+      })
+      .addCase(activateOrganizerAccess.fulfilled, (state, action) => {
+        state.status = "authenticated";
+        state.user = action.payload;
+        state.error = null;
+      })
+      .addCase(activateOrganizerAccess.rejected, (state, action) => {
+        state.status = "unauthenticated";
+        state.user = null;
+        state.error = action.payload || "Organizer activation failed";
+      })      .addCase(logoutUser.fulfilled, (state) => {
         state.status = "unauthenticated";
         state.user = null;
         state.error = null;
@@ -160,5 +197,7 @@ const authSlice = createSlice({
       });
   },
 });
+
+export const { organizerSessionExpired } = authSlice.actions;
 
 export default authSlice.reducer;

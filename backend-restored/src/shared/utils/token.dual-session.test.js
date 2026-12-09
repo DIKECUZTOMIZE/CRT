@@ -31,3 +31,18 @@ test("multi-role refresh tokens are distinct and portal-bound", () => {
     assert.equal(verifyRefreshToken(organizerToken).role, "ORGANIZER");
     assert.deepEqual(verifyRefreshToken(organizerToken).roles, ["ORGANIZER", "USER"]);
 });
+
+
+test("access tokens include the supplied session id", () => {
+    const token = generateAccessToken(
+        "dual-user-1",
+        "USER",
+        ["USER", "ORGANIZER"],
+        "session-user-123"
+    );
+
+    const decoded = verifyAccessToken(token);
+
+    assert.equal(decoded.sid, "session-user-123");
+    assert.equal(decoded.role, "USER");
+});

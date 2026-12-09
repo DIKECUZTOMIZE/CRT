@@ -1,4 +1,5 @@
 import { Worker } from "bullmq";
+import IORedis from "ioredis";
 import nodemailer from "nodemailer";
 
 import env from "../config/env.js";
@@ -6,10 +7,10 @@ import { logger } from "../config/logger.js";
 
 const isTestMode = env.NODE_ENV === "test" || process.argv.some((arg) => arg === "--test" || arg.includes("node:test")) || process.execArgv.some((arg) => arg.includes("--test") || arg.includes("node:test"));
 
-const connection = {
-  host: "redis",
-  port: 6379,
-};
+const connection = new IORedis(env.REDIS_URL, {
+  maxRetriesPerRequest: null,
+  enableReadyCheck: false,
+});
 
 const transporter = nodemailer.createTransport({
   host: env.SMTP_HOST,

@@ -20,6 +20,7 @@ const isLocalhostFrontend = Boolean(
 );
 const isSecureCookie = isProduction && hasExternalFrontend;
 const cookieSameSite = isSecureCookie ? "none" : "lax";
+const cookieDomain = isProduction ? ".crtcompete.com" : undefined;
 
 const config = Object.freeze({
     app: {
@@ -56,6 +57,7 @@ const config = Object.freeze({
                     httpOnly: true,
                     secure: isSecureCookie,
                     sameSite: cookieSameSite,
+                    domain: cookieDomain,
                     path: "/",
                     maxAge: isProduction ? 15 * 60 * 1000 : 5 * 60 * 1000,
                 },
@@ -63,6 +65,7 @@ const config = Object.freeze({
                     httpOnly: true,
                     secure: isSecureCookie,
                     sameSite: cookieSameSite,
+                    domain: cookieDomain,
                     path: "/",
                     maxAge: isProduction
                         ? 30 * 24 * 60 * 60 * 1000
@@ -74,6 +77,7 @@ const config = Object.freeze({
                     httpOnly: true,
                     secure: isSecureCookie,
                     sameSite: cookieSameSite,
+                    domain: cookieDomain,
                     path: "/",
                     maxAge: isProduction ? 15 * 60 * 1000 : 5 * 60 * 1000,
                 },
@@ -81,6 +85,7 @@ const config = Object.freeze({
                     httpOnly: true,
                     secure: isSecureCookie,
                     sameSite: cookieSameSite,
+                    domain: cookieDomain,
                     path: "/",
                     maxAge: isProduction
                         ? 30 * 24 * 60 * 60 * 1000
@@ -92,6 +97,7 @@ const config = Object.freeze({
                     httpOnly: true,
                     secure: isSecureCookie,
                     sameSite: cookieSameSite,
+                    domain: cookieDomain,
                     path: "/",
                     maxAge: isProduction ? 15 * 60 * 1000 : 5 * 60 * 1000,
                 },
@@ -99,6 +105,7 @@ const config = Object.freeze({
                     httpOnly: true,
                     secure: isSecureCookie,
                     sameSite: cookieSameSite,
+                    domain: cookieDomain,
                     path: "/",
                     maxAge: isProduction
                         ? 30 * 24 * 60 * 60 * 1000
@@ -109,6 +116,7 @@ const config = Object.freeze({
                 httpOnly: true,
                 secure: isSecureCookie,
                 sameSite: cookieSameSite,
+                domain: cookieDomain,
                 path: "/",
                 maxAge: isProduction ? 15 * 60 * 1000 : 5 * 60 * 1000,
             },
@@ -116,6 +124,7 @@ const config = Object.freeze({
                 httpOnly: true,
                 secure: isSecureCookie,
                 sameSite: cookieSameSite,
+                domain: cookieDomain,
                 path: "/",
                 maxAge: isProduction
                     ? 30 * 24 * 60 * 60 * 1000

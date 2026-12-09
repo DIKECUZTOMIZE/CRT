@@ -12,9 +12,7 @@ const SOCKET_URL = import.meta.env.VITE_API_URL || (
 export const socket = io(SOCKET_URL, {
   withCredentials: true,
   transports: ["websocket", "polling"],
-  reconnection: false,
-  reconnectionAttempts: 0,
-  reconnectionDelay: 0,
+  reconnection: true,
   timeout: 3000,
   autoConnect: false,
 });

@@ -28,10 +28,6 @@ const AuthCloseButton = ({ onClose }) => {
 
         const roleHomePath = getRoleHomePath(user?.role);
 
-        if (window.history.length > 1 && !window.location.pathname.match(/^(\/login|\/register|\/admin\/login|\/organizer\/login|\/organizer\/register)$/)) {
-            navigate(-1);
-            return;
-        }
 
         if (isExternalUrl(roleHomePath)) {
             window.location.replace(roleHomePath);

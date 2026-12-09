@@ -1,58 +1,78 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSelector } from "react-redux";
 
 import { getOrganizerProfile, updateOrganizerProfile } from "../../feature/Profile/api/profile.api.js";
 import { initialProfileData } from "../../feature/Profile/utils/initialProfileData.jsx";
 import { OrganizerAppContext } from "./organizerAppContext.js";
+import { profileStateForUser, updateProfileStateForUser } from "./organizerProfileState.js";
 
 export const OrganizerAppProvider = ({ children }) => {
   const { user, status } = useSelector((state) => state.auth || {});
-  const [authUser, setAuthUser] = useState(user || null);
-  const [profile, setProfile] = useState(initialProfileData);
+  const userId = user?.id ?? null;
+  const [authUserState, setAuthUserState] = useState(() => ({ userId, user: user || null }));
+  const [profileState, setProfileState] = useState(() => ({ userId, profile: initialProfileData }));
   const [loading, setLoading] = useState(status === "loading");
 
+  const authUser = authUserState.userId === userId ? authUserState.user : user || null;
+  const profile = profileStateForUser(profileState, userId, initialProfileData).profile;
+  const setProfile = useCallback((nextProfile) => {
+    setProfileState((current) =>
+      updateProfileStateForUser(current, userId, nextProfile, initialProfileData)
+    );
+  }, [userId]);
+
   useEffect(() => {
-    setAuthUser(user || null);
-  }, [user]);
+    setAuthUserState({ userId, user: user || null });
+  }, [user, userId]);
 
   useEffect(() => {
     if (!user || status !== "authenticated") {
-      setProfile(initialProfileData);
+      setProfileState({ userId, profile: initialProfileData });
       setLoading(false);
       return;
     }
 
+    setProfileState((current) => current.userId === userId
+      ? current
+      : { userId, profile: initialProfileData });
     setLoading(false);
-  }, [status, user?.id, user?.email]);
+  }, [status, user, userId]);
 
-  const updateProfileData = async (nextProfile) => {
+  const updateProfileData = useCallback(async (nextProfile) => {
     const savedProfile = await updateOrganizerProfile(nextProfile);
 
     setProfile(savedProfile || initialProfileData);
 
     if (savedProfile?.personal) {
-      setAuthUser((prev) => ({
-        ...(prev || {}),
-        fullName: savedProfile.personal.fullName || prev?.fullName || "",
-        email: savedProfile.personal.email || prev?.email || "",
-        phone: savedProfile.personal.phone || prev?.phone || "",
-        avatar: savedProfile.personal.avatar || prev?.avatar || "",
-        organizationName: savedProfile.organization?.name || prev?.organizationName || "",
-        organizationType: savedProfile.organization?.type || prev?.organizationType || "",
-        website: savedProfile.organization?.website || prev?.website || "",
-        address: savedProfile.organization?.address || prev?.address || "",
-        bio: savedProfile.organization?.bio || prev?.bio || "",
-        isVerified: Boolean(savedProfile.personal.isVerified ?? prev?.isVerified),
-        socials: savedProfile.socials || prev?.socials || {},
-        settings: savedProfile.settings || prev?.settings || {},
-        stats: savedProfile.stats || prev?.stats || {},
-      }));
+      setAuthUserState((current) => {
+        if (current.userId !== userId) return current;
+        const prev = current.user;
+        return {
+          userId,
+          user: {
+            ...(prev || {}),
+            fullName: savedProfile.personal.fullName || prev?.fullName || "",
+            email: savedProfile.personal.email || prev?.email || "",
+            phone: savedProfile.personal.phone || prev?.phone || "",
+            avatar: savedProfile.personal.avatar || prev?.avatar || "",
+            organizationName: savedProfile.organization?.name || prev?.organizationName || "",
+            organizationType: savedProfile.organization?.type || prev?.organizationType || "",
+            website: savedProfile.organization?.website || prev?.website || "",
+            address: savedProfile.organization?.address || prev?.address || "",
+            bio: savedProfile.organization?.bio || prev?.bio || "",
+            isVerified: Boolean(savedProfile.personal.isVerified ?? prev?.isVerified),
+            socials: savedProfile.socials || prev?.socials || {},
+            settings: savedProfile.settings || prev?.settings || {},
+            stats: savedProfile.stats || prev?.stats || {},
+          },
+        };
+      });
     }
 
     return savedProfile || initialProfileData;
-  };
+  }, [setProfile, userId]);
 
-  const refreshProfile = async () => {
+  const refreshProfile = useCallback(async () => {
     if (!user) {
       setProfile(initialProfileData);
       return initialProfileData;
@@ -61,7 +81,7 @@ export const OrganizerAppProvider = ({ children }) => {
     const nextProfile = await getOrganizerProfile(user);
     setProfile(nextProfile || initialProfileData);
     return nextProfile || initialProfileData;
-  };
+  }, [setProfile, user]);
 
   const value = useMemo(
     () => ({
@@ -73,7 +93,7 @@ export const OrganizerAppProvider = ({ children }) => {
       updateProfileData,
       status,
     }),
-    [authUser, loading, profile, status]
+    [authUser, loading, profile, refreshProfile, setProfile, status, updateProfileData]
   );
 
   return <OrganizerAppContext.Provider value={value}>{children}</OrganizerAppContext.Provider>;

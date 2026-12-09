@@ -26,7 +26,8 @@ const NAV_ITEMS = [
 
 const normalizeText = (value = "") => String(value ?? "").trim();
 
-const toCanonicalKey = (value = "") => normalizeText(value).replace(/\s+/g, " ").toLowerCase();
+const toCanonicalKey = (value = "") =>
+  normalizeText(value).replace(/\s+/g, " ").toLowerCase();
 
 const toDisplayLabel = (value = "") => {
   const cleaned = normalizeText(value).replace(/\s+/g, " ");
@@ -34,11 +35,17 @@ const toDisplayLabel = (value = "") => {
 
   return cleaned
     .toLowerCase()
-    .replace(/(^|\s)([a-z])/g, (_, prefix, char) => `${prefix}${char.toUpperCase()}`);
+    .replace(
+      /(^|\s)([a-z])/g,
+      (_, prefix, char) => `${prefix}${char.toUpperCase()}`,
+    );
 };
 
 const cleanLocationToken = (value = "") => {
-  const cleaned = normalizeText(value).replace(/[()]/g, "").replace(/\s+/g, " ").trim();
+  const cleaned = normalizeText(value)
+    .replace(/[()]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!cleaned) return "";
   if (/^\d{4,6}$/.test(cleaned)) return "";
   if (/^\d+$/.test(cleaned)) return "";
@@ -58,7 +65,9 @@ const parseEventLocation = (event = {}) => {
     };
   }
 
-  const locationText = normalizeText(event?.location || event?.venueAddress || "");
+  const locationText = normalizeText(
+    event?.location || event?.venueAddress || "",
+  );
   if (!locationText) return { state: "", city: "" };
 
   const parts = locationText
@@ -66,7 +75,12 @@ const parseEventLocation = (event = {}) => {
     .map((part) => cleanLocationToken(part))
     .filter(Boolean);
 
-  const state = parts.find((part) => /^(Andhra Pradesh|Arunachal Pradesh|Assam|Bihar|Chhattisgarh|Goa|Gujarat|Haryana|Himachal Pradesh|Jharkhand|Karnataka|Kerala|Madhya Pradesh|Maharashtra|Manipur|Meghalaya|Mizoram|Nagaland|Odisha|Punjab|Rajasthan|Sikkim|Tamil Nadu|Telangana|Tripura|Uttar Pradesh|Uttarakhand|West Bengal|Andaman and Nicobar Islands|Chandigarh|Dadra and Nagar Haveli and Daman and Diu|Delhi|Jammu and Kashmir|Ladakh|Lakshadweep|Puducherry)$/i.test(part)) || "";
+  const state =
+    parts.find((part) =>
+      /^(Andhra Pradesh|Arunachal Pradesh|Assam|Bihar|Chhattisgarh|Goa|Gujarat|Haryana|Himachal Pradesh|Jharkhand|Karnataka|Kerala|Madhya Pradesh|Maharashtra|Manipur|Meghalaya|Mizoram|Nagaland|Odisha|Punjab|Rajasthan|Sikkim|Tamil Nadu|Telangana|Tripura|Uttar Pradesh|Uttarakhand|West Bengal|Andaman and Nicobar Islands|Chandigarh|Dadra and Nagar Haveli and Daman and Diu|Delhi|Jammu and Kashmir|Ladakh|Lakshadweep|Puducherry)$/i.test(
+        part,
+      ),
+    ) || "";
 
   const city = parts.find((part) => part && part !== state) || "";
 
@@ -81,9 +95,16 @@ const Navbar = () => {
   const user = useSelector((state) => state.auth.user);
   const currentLocation = useSelector((state) => state.location);
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
-  const [locationOptions, setLocationOptions] = useState({ states: [], citiesByState: {} });
-  const [selectedState, setSelectedState] = useState(currentLocation?.state || "India");
-  const [selectedCity, setSelectedCity] = useState(currentLocation?.city || "All India");
+  const [locationOptions, setLocationOptions] = useState({
+    states: [],
+    citiesByState: {},
+  });
+  const [selectedState, setSelectedState] = useState(
+    currentLocation?.state || "India",
+  );
+  const [selectedCity, setSelectedCity] = useState(
+    currentLocation?.city || "All India",
+  );
   const [stateSearch, setStateSearch] = useState("");
   const [citySearch, setCitySearch] = useState("");
   const [openDropdown, setOpenDropdown] = useState(null);
@@ -104,9 +125,15 @@ const Navbar = () => {
   }, [currentLocation?.state, currentLocation?.city]);
 
   const accountPath = "/profile";
-  const normalizedUser = user?.user && typeof user.user === "object" ? user.user : user;
+  const normalizedUser =
+    user?.user && typeof user.user === "object" ? user.user : user;
   const resolvedUser = normalizedUser || user || {};
-  const displayName = normalizeText(resolvedUser.fullName || resolvedUser.username || resolvedUser.name || "User");
+  const displayName = normalizeText(
+    resolvedUser.fullName ||
+      resolvedUser.username ||
+      resolvedUser.name ||
+      "User",
+  );
   const avatarUrl = (
     resolvedUser.avatar ||
     resolvedUser.profileImage ||
@@ -124,7 +151,6 @@ const Navbar = () => {
   )?.trim();
   const hasAvatar = Boolean(avatarUrl && avatarUrl !== "");
 
-
   useEffect(() => {
     let ignore = false;
 
@@ -132,8 +158,12 @@ const Navbar = () => {
       setIsLocationLoading(true);
 
       try {
-        const response = await apiClient.get(`${API_ENDPOINTS.publicEvents}?page=1&limit=200`);
-        const events = Array.isArray(response?.data?.data?.events) ? response.data.data.events : [];
+        const response = await apiClient.get(
+          `${API_ENDPOINTS.publicEvents}?page=1&limit=200`,
+        );
+        const events = Array.isArray(response?.data?.data?.events)
+          ? response.data.data.events
+          : [];
 
         const stateMap = new Map();
 
@@ -188,13 +218,15 @@ const Navbar = () => {
         }
 
         if (states.length) {
-          const nextState = currentLocation?.state && states.includes(currentLocation.state)
-            ? currentLocation.state
-            : states[0];
+          const nextState =
+            currentLocation?.state && states.includes(currentLocation.state)
+              ? currentLocation.state
+              : states[0];
           const cityList = citiesByState[nextState] || [];
-          const nextCity = currentLocation?.city && cityList.includes(currentLocation.city)
-            ? currentLocation.city
-            : cityList[0] || "All India";
+          const nextCity =
+            currentLocation?.city && cityList.includes(currentLocation.city)
+              ? currentLocation.city
+              : cityList[0] || "All India";
 
           setSelectedState(nextState);
           setSelectedCity(nextCity);
@@ -214,20 +246,24 @@ const Navbar = () => {
     return () => {
       ignore = true;
     };
-  }, [currentLocation?.state, currentLocation?.city, currentLocation?.isSelected]);
+  }, [
+    currentLocation?.state,
+    currentLocation?.city,
+    currentLocation?.isSelected,
+  ]);
 
   const visibleStates = useMemo(
     () =>
       (locationOptions.states || []).filter((state) =>
-        state.toLowerCase().includes(stateSearch.trim().toLowerCase())
+        state.toLowerCase().includes(stateSearch.trim().toLowerCase()),
       ),
-    [locationOptions.states, stateSearch]
+    [locationOptions.states, stateSearch],
   );
 
   const visibleCities = useMemo(() => {
     const cities = locationOptions.citiesByState?.[selectedState] || [];
     return cities.filter((city) =>
-      city.toLowerCase().includes(citySearch.trim().toLowerCase())
+      city.toLowerCase().includes(citySearch.trim().toLowerCase()),
     );
   }, [citySearch, locationOptions.citiesByState, selectedState]);
 
@@ -252,7 +288,12 @@ const Navbar = () => {
     const cityList = locationOptions.citiesByState?.[state] || [];
     const defaultCity = cityList[0] || "All India";
     setSelectedCity(defaultCity);
-    const nextLocation = { state, city: defaultCity, country: "India", isSelected: true };
+    const nextLocation = {
+      state,
+      city: defaultCity,
+      country: "India",
+      isSelected: true,
+    };
     dispatch(setUserLocation(nextLocation));
     emitLocationUpdate(nextLocation);
     persistLocationToBackend(nextLocation);
@@ -261,7 +302,12 @@ const Navbar = () => {
 
   const handleCitySelect = (city) => {
     setSelectedCity(city);
-    const nextLocation = { state: selectedState, city, country: "India", isSelected: true };
+    const nextLocation = {
+      state: selectedState,
+      city,
+      country: "India",
+      isSelected: true,
+    };
     dispatch(setUserLocation(nextLocation));
     emitLocationUpdate(nextLocation);
     persistLocationToBackend(nextLocation);
@@ -276,11 +322,12 @@ const Navbar = () => {
               <img
                 src="/assets/crt-logo.png"
                 alt="CRT Logo"
-                className="h-9 w-9 rounded-full object-contain transition-transform group-hover:scale-105"
+                className="h-9 w-9 rounded-full object-contain transition-transform group-hover:scale-105 "
               />
-              <span className="text-xl font-black tracking-tight text-[#059669]">CRT</span>
+              <span className="text-xl font-black tracking-tight text-[#059669]">
+                CRT
+              </span>
             </Link>
-
             <nav className="hidden items-center gap-1 md:flex">
               {NAV_ITEMS.map((item) => (
                 <NavLink
@@ -306,7 +353,9 @@ const Navbar = () => {
                 className="hidden items-center gap-2 rounded-xl border border-[#CDE9DB] bg-[#FFFFFF] px-3 py-2 text-xs font-semibold text-[#64748B] transition hover:border-[#A7F3D0] hover:bg-[#F7FBF9] hover:text-[#059669] md:inline-flex"
               >
                 <MapPin className="h-4 w-4 text-[#059669]" />
-                <span className="max-w-[110px] truncate">{selectedCity || selectedState}</span>
+                <span className="max-w-[110px] truncate">
+                  {selectedCity || selectedState}
+                </span>
               </button>
 
               <button
@@ -342,7 +391,8 @@ const Navbar = () => {
                         className="h-6 w-6 rounded-full object-cover"
                         onError={(event) => {
                           event.currentTarget.style.display = "none";
-                          const fallback = event.currentTarget.nextElementSibling;
+                          const fallback =
+                            event.currentTarget.nextElementSibling;
                           if (fallback) fallback.style.display = "flex";
                         }}
                       />
@@ -369,7 +419,8 @@ const Navbar = () => {
                           className="h-full w-full object-cover"
                           onError={(event) => {
                             event.currentTarget.style.display = "none";
-                            const fallback = event.currentTarget.nextElementSibling;
+                            const fallback =
+                              event.currentTarget.nextElementSibling;
                             if (fallback) fallback.style.display = "flex";
                           }}
                         />
@@ -385,7 +436,11 @@ const Navbar = () => {
                 </>
               ) : (
                 <div className="hidden items-center gap-2 sm:flex">
-                  <Link to="/login" replace className="flex items-center gap-2 rounded-xl bg-[#059669] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#047857]">
+                  <Link
+                    to="/login"
+                    replace
+                    className="flex items-center gap-2 rounded-xl bg-[#059669] px-4 py-2 text-sm font-bold text-white transition hover:bg-[#047857]"
+                  >
                     <User className="h-4 w-4" />
                     <span>User Login</span>
                   </Link>
@@ -411,36 +466,42 @@ const Navbar = () => {
 
               <div className="flex shrink-0               items-center justify-between border-b border-slate-100 px-4 pb-3 pt-4 md:border-slate-800 md:px-5 md:pt-5">
                 <div>
-                                <p className="text-lg font-bold text-slate-900 md:text-[10px] md:font-semibold md:uppercase md:tracking-[0.22em] md:text-emerald-400">
+                  <p className="text-lg font-bold text-slate-900 md:text-[10px] md:font-semibold md:uppercase md:tracking-[0.22em] md:text-emerald-400">
                     Select Location
                   </p>
-                                <h3 className="mt-1 text-xs font-medium text-slate-500 md:text-xl md:font-bold md:text-white">State & City</h3>
+                  <h3 className="mt-1 text-xs font-medium text-slate-500 md:text-xl md:font-bold md:text-white">
+                    State & City
+                  </h3>
                 </div>
-                                                <button
-                                                  type="button"
-                                                  onClick={() => {
-                                                    setSelectedState("India");
-                                                    setSelectedCity("All India");
-                                                  }}
-                                                  className="mr-12 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700 md:mr-14 md:border-slate-700 md:bg-slate-950/70 md:text-slate-300 md:hover:border-emerald-500/50 md:hover:text-white"
-                                                >
-                                                  Reset
-                                                </button>
-                                              </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedState("India");
+                    setSelectedCity("All India");
+                  }}
+                  className="mr-12 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 transition hover:border-emerald-300 hover:text-emerald-700 md:mr-14 md:border-slate-700 md:bg-slate-950/70 md:text-slate-300 md:hover:border-emerald-500/50 md:hover:text-white"
+                >
+                  Reset
+                </button>
+              </div>
 
               <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 touch-pan-y md:grid md:grid-cols-[1fr_1.1fr] md:p-5">
                 <div className="flex min-h-0 flex-1 flex-col max-md:flex-none max-md:shrink-0                 rounded-2xl border border-slate-200 bg-slate-50 p-3 md:border-slate-800 md:bg-slate-950/70">
-                                  <label className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-600 md:text-[10px] md:text-slate-400">
+                  <label className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-600 md:text-[10px] md:text-slate-400">
                     State
                   </label>
                   <button
                     type="button"
                     aria-expanded={openDropdown === "state"}
-                    onClick={() => setOpenDropdown(openDropdown === "state" ? null : "state")}
+                    onClick={() =>
+                      setOpenDropdown(openDropdown === "state" ? null : "state")
+                    }
                     className="mb-2 flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 text-left text-sm font-medium text-slate-900 md:hidden"
                   >
                     <span className="truncate">{selectedState}</span>
-                    <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition ${openDropdown === "state" ? "rotate-180" : ""}`} />
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-slate-500 transition ${openDropdown === "state" ? "rotate-180" : ""}`}
+                    />
                   </button>
                   <input
                     type="text"
@@ -475,7 +536,9 @@ const Navbar = () => {
                             }`}
                           >
                             <span>{state}</span>
-                            {selectedState === state && <Check className="h-4 w-4" />}
+                            {selectedState === state && (
+                              <Check className="h-4 w-4" />
+                            )}
                           </button>
                         ))
                       ) : (
@@ -489,20 +552,26 @@ const Navbar = () => {
 
                 <div className="flex min-h-0 flex-1 flex-col max-md:flex-none max-md:shrink-0                 rounded-2xl border border-slate-200 bg-slate-50 p-3 md:border-slate-800 md:bg-slate-950/70">
                   <div className="mb-2 flex items-center justify-between gap-3">
-                                    <label className="block text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-600 md:text-[10px] md:text-slate-400">
+                    <label className="block text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-600 md:text-[10px] md:text-slate-400">
                       City
                     </label>
-                    <span className="text-[10px] text-slate-500">{selectedState}</span>
+                    <span className="text-[10px] text-slate-500">
+                      {selectedState}
+                    </span>
                   </div>
 
                   <button
                     type="button"
                     aria-expanded={openDropdown === "city"}
-                    onClick={() => setOpenDropdown(openDropdown === "city" ? null : "city")}
+                    onClick={() =>
+                      setOpenDropdown(openDropdown === "city" ? null : "city")
+                    }
                     className="mb-2 flex h-11 w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 text-left text-sm font-medium text-slate-900 md:hidden"
                   >
                     <span className="truncate">{selectedCity}</span>
-                    <ChevronDown className={`h-4 w-4 shrink-0 text-slate-500 transition ${openDropdown === "city" ? "rotate-180" : ""}`} />
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 text-slate-500 transition ${openDropdown === "city" ? "rotate-180" : ""}`}
+                    />
                   </button>
                   <input
                     type="text"
@@ -538,7 +607,9 @@ const Navbar = () => {
                             }`}
                           >
                             <span>{city}</span>
-                            {selectedCity === city && <Check className="h-4 w-4" />}
+                            {selectedCity === city && (
+                              <Check className="h-4 w-4" />
+                            )}
                           </button>
                         ))
                       ) : (
@@ -552,9 +623,11 @@ const Navbar = () => {
               </div>
 
               <div className="flex shrink-0 flex-col gap-3               border-t border-slate-200 bg-white px-4 py-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] md:flex-row md:items-center md:justify-between md:border-slate-800 md:bg-slate-950/60 md:px-5">
-                              <div className="flex min-w-0 items-center gap-2 text-xs text-slate-600 md:text-slate-300">
-                                <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600 md:text-emerald-400" />
-                  <span className="truncate">{selectedCity}, {selectedState}</span>
+                <div className="flex min-w-0 items-center gap-2 text-xs text-slate-600 md:text-slate-300">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-600 md:text-emerald-400" />
+                  <span className="truncate">
+                    {selectedCity}, {selectedState}
+                  </span>
                 </div>
 
                 <div className="flex w-full items-center gap-2 md:w-auto">

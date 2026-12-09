@@ -1,0 +1,37 @@
+CRT dual-session implementation patch
+
+Extract this ZIP into F:\KodeX\CRT-safe-sync (repository root), preserving all
+other files. It overwrites only the two existing source files listed below and
+adds four focused regression tests/checks.
+
+Changes:
+1. backend-restored/src/shared/utils/token.js
+   - The requested portal role is always first in JWT roles.
+   - USER and ORGANIZER access/refresh JWTs for a multi-role account are distinct
+     and carry the correct primary role claim.
+
+2. backend-restored/src/module/auth/auth.service.js
+   - Refresh rejects a JWT whose primary role does not match the requested portal.
+   - Logout removes a portal slot only when the refresh JWT primary role matches
+     that portal. A User refresh token cannot log out Organizer and vice versa.
+
+3. User/src/feature/Auth/state/auth.slice.js
+   - User logout resets only User in-memory Redux state and disconnects the User
+     socket. It no longer tries to clear all User/Organizer/Admin cookie names
+     or remove Admin sessionStorage keys. The backend clears the User HttpOnly
+     cookies for the User request.
+
+Tests:
+From F:\KodeX\CRT-safe-sync\backend-restored:
+  node --import dotenv/config --test .\src\shared\utils\token.dual-session.test.js
+
+  node --import dotenv/config --experimental-test-module-mocks --test .\src\module\auth\auth.service.dual-session.check.js
+
+From F:\KodeX\CRT-safe-sync\User:
+  npm test -- src/feature/Auth/state/auth.slice.dual-session.test.js
+
+The .check.js service test is intentionally not auto-discovered by the normal
+backend test command; it is run explicitly with Node 24's module-mocks flag.
+
+No database, production, EC2, Vercel, deployment, or unrelated application files
+are changed by this patch.

@@ -28,7 +28,6 @@ import {
 import asyncHandle from "../../shared/utils/asyncHandle.js";
 import { authMiddleware } from "../../middleware/auth.middleware.js";
 
-
 const authRouter = Router();
 
 /**

@@ -51,14 +51,14 @@ const normalizeHomeEvent = (event) => {
   const feeText =
     !entries.length || minFee === Number.POSITIVE_INFINITY || minFee === 0
       ? "Free"
-      : `₹${minFee}`;
+      : `â‚¹${minFee}`;
 
   const startDate = event?.eventDate || event?.eventStart || event?.startDate || event?.registrationStart || "";
   const endDate = event?.eventEndDate || event?.eventEnd || event?.endDate || event?.registrationEnd || "";
   const dateText = [startDate, endDate].filter(Boolean).join(" - ") || "TBA";
   const totalSeats = Number(event?.totalSeats ?? event?.seatsAvailable ?? event?.availableSeats ?? 0);
   const prizeValue = Number(event?.totalPrizePool ?? event?.prizePool ?? 0);
-  const prizeText = prizeValue > 0 ? `₹${prizeValue.toLocaleString("en-IN")}` : "No prize pool";
+  const prizeText = prizeValue > 0 ? `â‚¹${prizeValue.toLocaleString("en-IN")}` : "No prize pool";
 
   return {
     _isNormalized: true,
@@ -66,7 +66,7 @@ const normalizeHomeEvent = (event) => {
     title: event?.title || "Untitled Event",
     organizer: event?.organizerContact?.name || event?.organizer?.name || event?.organizerName || "Official Organizer",
     category: event?.category || "General",
-    viewsCount: Number(event?.viewsCount ?? event?.viewCount ?? 0),
+    viewsCount: Number(event?.viewsCount ?? event?.viewCount ?? event?.impressions ?? 0),
     banner:
       event?.bannerUrl ||
       event?.cardImageUrl ||

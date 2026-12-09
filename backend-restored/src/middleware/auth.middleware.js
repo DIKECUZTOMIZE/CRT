@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import { StatusCodes } from "http-status-codes";
 
 import config from "../config/config.js";
+import * as sessionDao from "../dao/session.dao.js";
 import { UnauthorizedError } from "../shared/error/unAuthorize.error.js";
 
 const normalizeRoles = (value) => {
@@ -34,7 +35,20 @@ const getRequestPath = (req) =>
 const isCurrentUserRequest = (req) =>
     /^\/api\/auth\/current-user\/?(?:\?.*)?$/.test(getRequestPath(req));
 
+const getCurrentUserPortalRole = (req) => {
+    if (!isCurrentUserRequest(req)) return null;
+
+    const rawPortal = req.query?.portal ?? req.headers?.["x-portal"];
+    if (rawPortal == null || String(rawPortal).trim() === "") return null;
+
+    const portal = String(rawPortal).trim().toUpperCase();
+    return ["USER", "ORGANIZER", "ADMIN"].includes(portal)
+        ? portal
+        : "INVALID";
+};
+
 const isCurrentUserWithoutRoleContext = (req) =>
+    !getCurrentUserPortalRole(req) &&
     !req.headers?.origin &&
     !req.headers?.referer &&
     isCurrentUserRequest(req);
@@ -55,6 +69,8 @@ const getSingleRoleCookieSelection = (req) => {
 };
 
 const getExpectedRoleFromRequest = (req) => {
+    const currentUserPortalRole = getCurrentUserPortalRole(req);
+    if (currentUserPortalRole) return currentUserPortalRole;
     const origin = String(req.headers?.origin || req.headers?.referer || "").toLowerCase();
     const requestPath = String(req.originalUrl || req.path || req.url || "").toLowerCase();
 
@@ -119,7 +135,9 @@ const getUserRoles = (payload) => {
     ])];
 };
 
-export const authMiddleware = (req, res, next) => {
+export const createAuthMiddleware = ({
+    getSessionByUserId = sessionDao.getSessionByUserId,
+} = {}) => async (req, res, next) => {
     try {
         const bearerToken = req.headers.authorization?.startsWith("Bearer ")
             ? req.headers.authorization.split(" ")[1]
@@ -150,6 +168,28 @@ export const authMiddleware = (req, res, next) => {
 
         if (authorizationRole && !normalizedRoles.includes(authorizationRole)) {
             throw new UnauthorizedError("Role mismatch for this app");
+        }
+
+        const sessionRole = authorizationRole ||
+            String(payload.role || normalizedRoles[0] || "").trim().toUpperCase();
+        const roleKey = sessionRole.toLowerCase();
+
+        if (!payload.sid || !payload.sub || !["user", "organizer", "admin"].includes(roleKey)) {
+            throw new UnauthorizedError("Invalid access session");
+        }
+
+        const session = await getSessionByUserId(payload.sub);
+
+        if (!session) {
+            throw new UnauthorizedError("Session not found");
+        }
+
+        const activeSessionId =
+            session.get?.(`sessionIds.${roleKey}`) ??
+            session.sessionIds?.[roleKey];
+
+        if (!activeSessionId || activeSessionId !== payload.sid) {
+            throw new UnauthorizedError("Access session is no longer active");
         }
 
         req.user = {
@@ -186,6 +226,8 @@ export const authMiddleware = (req, res, next) => {
         return next(error);
     }
 };
+
+export const authMiddleware = createAuthMiddleware();
 
 export const requireRole = (...roles) => (req, res, next) => {
     const allowedRoles = roles.map((role) => String(role).trim().toUpperCase());

@@ -138,10 +138,9 @@ const OrganizerEvents = () => {
             >
               <div className="flex h-full min-w-0 w-full flex-col gap-3">
                 <div className="relative overflow-hidden rounded-xl border border-slate-800 bg-slate-950">
-                  {(event.bannerUrl && event.bannerUrl !== "/assets/images/banner-placeholder.png") ||
-                  (event.cardImageUrl && event.cardImageUrl !== "/assets/images/banner-placeholder.png") ? (
+                  {[event.bannerUrl, event.cardImageUrl].some((url) => url && url !== "/assets/images/banner-placeholder.png") ? (
                     <img
-                      src={event.bannerUrl || event.cardImageUrl || "/assets/images/banner-placeholder.png"}
+                      src={[event.bannerUrl, event.cardImageUrl].find((url) => url && url !== "/assets/images/banner-placeholder.png") || "/assets/images/banner-placeholder.png"}
                       alt={event.title}
                       className="h-32 w-full object-cover transition-transform duration-300"
                       onError={(e) => {

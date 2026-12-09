@@ -79,13 +79,6 @@ const clearAuthState = () => {
         return;
     }
 
-    try {
-        window.sessionStorage.removeItem("crt-admin-auth");
-        window.sessionStorage.removeItem("crt-admin-user");
-    } catch {
-        // ignore storage access issues in restricted browser contexts
-    }
-
     delete apiClient.defaults.headers.common.Authorization;
 };
 

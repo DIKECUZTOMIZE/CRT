@@ -106,7 +106,7 @@ export const useUserEventDetailsPage = () => {
   }, [event]);
 
   const handleBack = () => {
-    navigate(-1);
+    navigate("/events", { replace: true });
   };
 
   const handleShare = async () => {

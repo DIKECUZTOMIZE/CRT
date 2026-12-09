@@ -65,26 +65,6 @@ const extractUserFromResponse = (payload) => {
     return null;
 };
 
-const clearAllPortalAuthState = () => {
-    if (typeof window === "undefined") return;
-
-    const cookieNames = [
-        "userAccessToken",
-        "userRefreshToken",
-        "organizerAccessToken",
-        "organizerRefreshToken",
-        "adminAccessToken",
-        "adminRefreshToken",
-    ];
-
-    cookieNames.forEach((cookieName) => {
-        document.cookie = `${cookieName}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/; SameSite=Lax`;
-    });
-
-    window.sessionStorage.removeItem("crt-admin-auth");
-    window.sessionStorage.removeItem("crt-admin-user");
-};
-
 const initialState = {
     user: null,
     status: "idle",
@@ -219,7 +199,6 @@ const authSlice = createSlice({
             .addCase(logoutUser.fulfilled, (state) => {
                 state.status = "unauthenticated";
                 state.user = null;
-                clearAllPortalAuthState();
                 disconnectSocket();
                 state.error = null;
             })

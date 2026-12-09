@@ -353,20 +353,20 @@ export const googleCallbackController = async (req, res, next) => {
                     if (isOrganizer && (normalizedRole === "ORGANIZER" || roles.includes("ORGANIZER"))) {
                         const data = await getGoogleLoginService()({ user }, { portalRole: "USER" });
                         setAuthCookies(res, data.accessToken, data.refreshToken, "USER");
-                        res.redirect(getFrontendRedirectUrl("/profile", "user"));
+                        res.redirect(getFrontendRedirectUrl("/", "user"));
                         return resolve();
                     }
 
                     if (!isUser && !isOrganizer) {
                         const data = await getGoogleLoginService()({ user }, { portalRole: "USER" });
                         setAuthCookies(res, data.accessToken, data.refreshToken, "USER");
-                        res.redirect(getFrontendRedirectUrl("/profile", "user"));
+                        res.redirect(getFrontendRedirectUrl("/", "user"));
                         return resolve();
                     }
 
                     const data = await getGoogleLoginService()({ user }, { portalRole: "USER" });
                     setAuthCookies(res, data.accessToken, data.refreshToken, "USER");
-                    res.redirect(getFrontendRedirectUrl("/profile", "user"));
+                    res.redirect(getFrontendRedirectUrl("/", "user"));
                     return resolve();
                 }
 

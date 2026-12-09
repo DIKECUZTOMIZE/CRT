@@ -1,7 +1,8 @@
-﻿import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual } from "node:util";
 import EventModel, { deriveEventStatus, shouldAutoCompleteByEndTime } from "../../model/event.model.js";
 import UserModel from "../../model/user.model.js";
 import { getRedisClient } from "../../config/redis.js";
+import { logger } from "../../config/logger.js";
 import {
     createEvent,
     deleteEventByIdForOrganizer,
@@ -14,7 +15,70 @@ import { createNotificationService } from "../notification/notification.service.
 
 const PUBLIC_EVENTS_CACHE_TTL_SECONDS = 300;
 const DEFAULT_PUBLIC_EVENTS_CACHE_KEY = "public:events:default";
+const PUBLIC_EVENTS_CACHE_GENERATION_KEY = "crt:public-events:cache-generation";
 const inFlightPublicEventsRequests = new Map();
+
+const writePublicEventsCacheIfGenerationMatches = async (redisClient, generation, keys, values) => {
+    if (!redisClient?.isOpen || generation === null || typeof redisClient.eval !== "function") {
+        return false;
+    }
+
+    const script = `
+        if redis.call("GET", KEYS[1]) ~= ARGV[1] then
+            return 0
+        end
+
+        for index = 2, #KEYS do
+            local valueIndex = index
+            redis.call("SET", KEYS[index], ARGV[valueIndex], "EX", ARGV[#ARGV])
+        end
+
+        return 1
+    `;
+
+    const result = await redisClient.eval(script, {
+        keys: [PUBLIC_EVENTS_CACHE_GENERATION_KEY, ...keys],
+        arguments: [String(generation), ...values.map((value) => String(value)), String(PUBLIC_EVENTS_CACHE_TTL_SECONDS)],
+    });
+
+    return Number(result) === 1;
+};
+
+const getPublicEventsCacheGeneration = async (redisClient) => {
+    if (!redisClient?.isOpen || typeof redisClient.get !== "function") {
+        return null;
+    }
+
+    try {
+        let generation = await redisClient.get(PUBLIC_EVENTS_CACHE_GENERATION_KEY);
+        if (generation === null) {
+            await redisClient.set(PUBLIC_EVENTS_CACHE_GENERATION_KEY, "0", { NX: true });
+            generation = await redisClient.get(PUBLIC_EVENTS_CACHE_GENERATION_KEY);
+        }
+
+        return generation === null ? null : String(generation);
+    } catch {
+        return null;
+    }
+};
+const readPublicEventsCacheIfGenerationMatches = async (redisClient, generation, key) => {
+    if (!redisClient?.isOpen || generation === null || typeof redisClient.eval !== "function") {
+        return null;
+    }
+
+    const script = `
+        if redis.call("GET", KEYS[1]) ~= ARGV[1] then
+            return nil
+        end
+
+        return redis.call("GET", KEYS[2])
+    `;
+
+    return redisClient.eval(script, {
+        keys: [PUBLIC_EVENTS_CACHE_GENERATION_KEY, key],
+        arguments: [String(generation)],
+    });
+};
 const isEnabled = (value) => value === true || value === "Yes";
 
 const buildPublicEventsCacheKey = (filters = {}, pagination = {}) => {
@@ -59,20 +123,28 @@ const isDefaultPublicEventQuery = (filters = {}, page, limit) => {
 };
 
 const invalidatePublicEventsCache = async () => {
-    const redisClient = getRedisClient();
-
-    if (!redisClient?.isOpen) {
-        return;
-    }
-
     try {
+        const redisClient = getRedisClient();
+
+        if (!redisClient?.isOpen) {
+            return;
+        }
+
+        // Advance the shared generation before deleting old keys. Any request that
+        // started with the previous generation can no longer publish its snapshot.
+        await redisClient.incr(PUBLIC_EVENTS_CACHE_GENERATION_KEY);
+
         const keys = await redisClient.keys("public:events:*");
 
         if (keys.length > 0) {
             await redisClient.del(keys);
         }
-    } catch (error) {
-        // Ignore cache invalidation failures so write flows still succeed.
+    } catch {
+        try {
+            logger.warn("Public events cache invalidation failed");
+        } catch {
+            // Logging is best-effort; cache failures must not fail the event mutation.
+        }
     }
 };
 
@@ -121,12 +193,7 @@ const getEligibleLocationStateUsers = async (state) => {
                 ],
             },
             { "location.state": normalizedState },
-            {
-                $or: [
-                    { "location.isSelected": true },
-                    { "location.state": { $ne: "", $ne: "India" } },
-                ],
-            },
+            { "location.isSelected": true },
         ],
     }).select("_id role roles location").lean();
 };
@@ -285,9 +352,17 @@ export const createEventService = async (organizerId, payload) => {
     await invalidatePublicEventsCache();
 
     try {
+        const organizer = await UserModel.findById(organizerId)
+            .select("organizationName fullName username")
+            .lean();
+        const organizerName = organizer?.organizationName
+            || organizer?.fullName
+            || organizer?.username
+            || "An organizer";
         const locationContext = [event.city, event.state].filter(Boolean).join(", ") || event.location || "your area";
-        const title = "New event is live";
-        const message = `${event.title || "A new event"} is now live in ${locationContext}. Explore it now.`;
+        const eventStatus = String(event.status || "upcoming").trim().toLowerCase();
+        const title = "New event created";
+        const message = `${organizerName} created "${event.title || "a new event"}" in ${locationContext}. Current status: ${eventStatus}.`;
 
         await notifyUsersForEventState({
             event,
@@ -297,7 +372,10 @@ export const createEventService = async (organizerId, payload) => {
             message,
         });
     } catch (error) {
-        // Do not fail event creation if notification delivery is unavailable.
+        logger.error(
+            { error, organizerId: String(organizerId), eventId: String(event?._id || "") },
+            "Organizer event creation notification delivery failed"
+        );
     }
 
     return event && typeof event.toObject === "function" ? event.toObject() : event;
@@ -422,16 +500,34 @@ export const getPublicEventsService = async (filters = {}, pagination = {}) => {
         totalPrizePool: 1,
     };
 
-    const cacheKey = buildPublicEventsCacheKey(filters, { page, limit });
-    const redisClient = getRedisClient();
-    const exactDefaultCacheKey = buildDefaultPublicEventsCacheKey(page, limit);
-    const exactDefaultTotalCacheKey = buildDefaultPublicEventsTotalCacheKey(page, limit);
+    const cacheKeyBase = buildPublicEventsCacheKey(filters, { page, limit });
+    let redisClient = null;
+    try {
+        redisClient = getRedisClient();
+    } catch {
+        // Redis is an optional cache; continue with the database.
+    }
+
+    const cacheGeneration = await getPublicEventsCacheGeneration(redisClient);
+    const cacheKey = cacheGeneration === null
+        ? null
+        : `public:events:${cacheGeneration}:${cacheKeyBase.slice("public:events:".length)}`;
+    const exactDefaultCacheKey = cacheGeneration === null
+        ? null
+        : `${buildDefaultPublicEventsCacheKey(page, limit)}:generation:${cacheGeneration}`;
+    const exactDefaultTotalCacheKey = cacheGeneration === null
+        ? null
+        : `${buildDefaultPublicEventsTotalCacheKey(page, limit)}:generation:${cacheGeneration}`;
     const isExactDefaultQuery = isExactDefaultPublicEventQuery(filters, page, limit);
 
     if (isExactDefaultQuery) {
-        if (redisClient?.isOpen) {
+        if (redisClient?.isOpen && exactDefaultCacheKey) {
             try {
-                const cachedValue = await redisClient.get(exactDefaultCacheKey);
+                const cachedValue = await readPublicEventsCacheIfGenerationMatches(
+                    redisClient,
+                    cacheGeneration,
+                    exactDefaultCacheKey
+                );
 
                 if (cachedValue) {
                     const parsed = JSON.parse(cachedValue);
@@ -444,13 +540,14 @@ export const getPublicEventsService = async (filters = {}, pagination = {}) => {
             }
         }
 
-        if (inFlightPublicEventsRequests.has(exactDefaultCacheKey)) {
-            return inFlightPublicEventsRequests.get(exactDefaultCacheKey);
+        const defaultRequestKey = exactDefaultCacheKey || `db:${cacheKeyBase}`;
+        if (inFlightPublicEventsRequests.has(defaultRequestKey)) {
+            return inFlightPublicEventsRequests.get(defaultRequestKey);
         }
 
         const requestPromise = (async () => {
             const match = {
-                status: { $in: ["upcoming", "live", "cancelled", "postponed"] },
+                status: { $in: ["upcoming", "live", "completed", "ended", "cancelled", "postponed"] },
             };
 
             const total = await EventModel.countDocuments(match);
@@ -468,34 +565,38 @@ export const getPublicEventsService = async (filters = {}, pagination = {}) => {
 
             const result = normalizeDefaultPublicEventsResult(normalizedEvents, total, page, limit);
 
-            if (redisClient?.isOpen) {
+            if (exactDefaultCacheKey && exactDefaultTotalCacheKey) {
                 try {
-                    await redisClient.set(exactDefaultCacheKey, JSON.stringify(result), {
-                        EX: PUBLIC_EVENTS_CACHE_TTL_SECONDS,
-                    });
-                    await redisClient.set(exactDefaultTotalCacheKey, JSON.stringify(total), {
-                        EX: PUBLIC_EVENTS_CACHE_TTL_SECONDS,
-                    });
-                } catch (error) {
-                    // Ignore cache write errors and continue with the response.
+                    await writePublicEventsCacheIfGenerationMatches(
+                        redisClient,
+                        cacheGeneration,
+                        [exactDefaultCacheKey, exactDefaultTotalCacheKey],
+                        [JSON.stringify(result), JSON.stringify(total)]
+                    );
+                } catch {
+                    // Ignore cache write errors and continue with the live DB response.
                 }
             }
 
             return result;
         })();
 
-        inFlightPublicEventsRequests.set(exactDefaultCacheKey, requestPromise);
+        inFlightPublicEventsRequests.set(defaultRequestKey, requestPromise);
 
         try {
             return await requestPromise;
         } finally {
-            inFlightPublicEventsRequests.delete(exactDefaultCacheKey);
+            inFlightPublicEventsRequests.delete(defaultRequestKey);
         }
     }
 
-    if (redisClient?.isOpen) {
+    if (redisClient?.isOpen && cacheKey) {
         try {
-            const cachedValue = await redisClient.get(cacheKey);
+            const cachedValue = await readPublicEventsCacheIfGenerationMatches(
+                redisClient,
+                cacheGeneration,
+                cacheKey
+            );
 
             if (cachedValue) {
                 const parsed = JSON.parse(cachedValue);
@@ -508,13 +609,14 @@ export const getPublicEventsService = async (filters = {}, pagination = {}) => {
         }
     }
 
-    if (inFlightPublicEventsRequests.has(cacheKey)) {
-        return inFlightPublicEventsRequests.get(cacheKey);
+    const filteredRequestKey = cacheKey || `db:${cacheKeyBase}`;
+    if (inFlightPublicEventsRequests.has(filteredRequestKey)) {
+        return inFlightPublicEventsRequests.get(filteredRequestKey);
     }
 
     const requestPromise = (async () => {
         const match = {
-            status: { $in: ["upcoming", "live", "cancelled", "postponed"] },
+            status: { $in: ["upcoming", "live", "completed", "ended", "cancelled", "postponed"] },
         };
 
         let result;
@@ -671,25 +773,28 @@ export const getPublicEventsService = async (filters = {}, pagination = {}) => {
             }
         }
 
-        if (redisClient?.isOpen) {
+        if (cacheKey) {
             try {
-                await redisClient.set(cacheKey, JSON.stringify(result), {
-                    EX: PUBLIC_EVENTS_CACHE_TTL_SECONDS,
-                });
-            } catch (error) {
-                // Ignore cache write errors and continue with the response.
+                await writePublicEventsCacheIfGenerationMatches(
+                    redisClient,
+                    cacheGeneration,
+                    [cacheKey],
+                    [JSON.stringify(result)]
+                );
+            } catch {
+                // Ignore cache write errors and continue with the live DB response.
             }
         }
 
         return result;
     })();
 
-    inFlightPublicEventsRequests.set(cacheKey, requestPromise);
+    inFlightPublicEventsRequests.set(filteredRequestKey, requestPromise);
 
     try {
         return await requestPromise;
     } finally {
-        inFlightPublicEventsRequests.delete(cacheKey);
+        inFlightPublicEventsRequests.delete(filteredRequestKey);
     }
 };
 
@@ -715,6 +820,7 @@ export const incrementEventViewsService = async (eventId) => {
         { new: true, runValidators: true }
     ).lean();
 
+    if (updatedEvent) await invalidatePublicEventsCache();
     return updatedEvent;
 };
 
@@ -751,6 +857,7 @@ export const submitEventRatingService = async (eventId, userId, rawRating) => {
     event.avgRating = Number((totalRating / event.ratings.length).toFixed(1));
 
     await event.save();
+    await invalidatePublicEventsCache();
     return event.toObject();
 };
 
@@ -1140,6 +1247,7 @@ export const updateEventService = async (organizerId, eventId, payload, userRole
             return null;
         }
 
+        await invalidatePublicEventsCache();
         return updatedEvent;
     }
 
@@ -1172,14 +1280,19 @@ export const updateEventService = async (organizerId, eventId, payload, userRole
         const hasActualChange = !previousEvent
             || !isDeepStrictEqual(withoutAutoFields(previousEvent), withoutAutoFields(updatedEvent));
 
-        if (!hasActualChange || statesToNotify.length === 0) {
+        if (!hasActualChange) {
             await invalidatePublicEventsCache();
             return updatedEvent;
         }
 
-        const notificationTitle = previousState && previousState !== newState
-            ? `Event update in ${previousState}`
-            : `Event update in ${newState || previousState}`;
+        const organizer = await UserModel.findById(organizerId)
+            .select("organizationName fullName username")
+            .lean();
+        const organizerName = organizer?.organizationName || organizer?.fullName || organizer?.username || "The organizer";
+        const previousStatus = String(previousEvent?.status || "upcoming").trim().toLowerCase();
+        const currentStatus = String(updatedEvent.status || "upcoming").trim().toLowerCase();
+        const statusChanged = previousStatus !== currentStatus;
+        const notificationTitle = statusChanged ? "Event status changed" : "Event updated";
 
         const oldStateUsers = previousState && previousState !== newState
             ? await getEligibleLocationStateUsers(previousState)
@@ -1197,14 +1310,16 @@ export const updateEventService = async (organizerId, eventId, payload, userRole
         });
 
         const locationContext = [updatedEvent.city, updatedEvent.state].filter(Boolean).join(", ") || updatedEvent.location || "your area";
-        const oldStateMessage = `${updatedEvent.title || "An event"} moved out of ${previousState} and is no longer listed there.`;
-        const newStateMessage = `${updatedEvent.title || "An event"} is now live in ${locationContext}. Explore it now.`;
+        const oldStateMessage = `${organizerName} updated "${updatedEvent.title || "an event"}". It moved out of ${previousState} and is no longer listed there.`;
+        const newStateMessage = statusChanged
+            ? `${organizerName} updated "${updatedEvent.title || "an event"}" in ${locationContext}. Status changed from ${previousStatus} to ${currentStatus}.`
+            : `${organizerName} updated "${updatedEvent.title || "an event"}" in ${locationContext}. Current status: ${currentStatus}.`;
 
         for (const userId of [...dedupedUserIds]) {
             const userState = await UserModel.findById(userId).select("location").lean();
             const userSelectedState = normalizeStateValue(userState?.location?.state);
 
-            if (previousState && previousState !== newState && userSelectedState === previousState) {
+            if (userState?.location?.isSelected === true && previousState && previousState !== newState && userSelectedState === previousState) {
                 await createNotificationService({
                     userId,
                     title: "Event update",
@@ -1220,7 +1335,7 @@ export const updateEventService = async (organizerId, eventId, payload, userRole
                 });
             }
 
-            if (newState && userSelectedState === newState) {
+            if (userState?.location?.isSelected === true && newState && userSelectedState === newState) {
                 await createNotificationService({
                     userId,
                     title: notificationTitle,
@@ -1237,7 +1352,10 @@ export const updateEventService = async (organizerId, eventId, payload, userRole
             }
         }
     } catch (error) {
-        // Do not fail event updates if notification delivery is unavailable.
+        logger.error(
+            { error, organizerId: String(organizerId), eventId: String(eventId) },
+            "Organizer event update notification delivery failed"
+        );
     }
 
     await invalidatePublicEventsCache();
@@ -1294,6 +1412,7 @@ export const deleteEventService = async (organizerId, eventId, userRole = "ORGAN
             return null;
         }
 
+        await invalidatePublicEventsCache();
         return deletedEvent;
     }
 

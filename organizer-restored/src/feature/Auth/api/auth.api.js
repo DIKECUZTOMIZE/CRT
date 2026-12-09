@@ -35,7 +35,7 @@ export const logout = async () => {
 
 export const getCurrentUser = async () => {
   try {
-    const response = await apiClient.get(API_ENDPOINTS.currentUser);
+    const response = await apiClient.get(API_ENDPOINTS.currentUser, { params: { portal: "organizer" } });
     return response.data;
   } catch (error) {
     throw normalizeError(error);

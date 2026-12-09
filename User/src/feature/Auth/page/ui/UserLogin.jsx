@@ -226,7 +226,26 @@ const UserLogin = ({ onClose }) => {
                         <button
                             type="button"
                             onClick={() => {
-                                window.location.href = `${API_BASE_URL}/api/auth/google/login`;
+                                const popup = window.open("about:blank", "crt-google-oauth", "popup,width=500,height=650");
+                                if (!popup) {
+                                    window.alert("Please allow popups for Google sign-in.");
+                                    return;
+                                }
+
+                                const handleGoogleMessage = (event) => {
+                                    if (
+                                        event.origin !== window.location.origin ||
+                                        event.source !== popup ||
+                                        event.data?.type !== "CRT_GOOGLE_AUTH_SUCCESS"
+                                    ) return;
+
+                                    window.removeEventListener("message", handleGoogleMessage);
+                                    if (!popup.closed) popup.close();
+                                    window.location.replace("/");
+                                };
+
+                                window.addEventListener("message", handleGoogleMessage);
+                                popup.location.href = `${API_BASE_URL}/api/auth/google/login`;
                             }}
                             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-950/70 font-semibold text-slate-100 transition hover:border-emerald-500 hover:text-emerald-300"
                         >

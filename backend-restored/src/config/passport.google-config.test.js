@@ -30,6 +30,71 @@ const strategyProbe = `
     process.exit(0);
 `;
 
+const verificationProbe = `
+    const args = JSON.parse(process.env.PROBE_ARGS);
+    const { default: passport } = await import("./src/config/passport.js");
+    const UserModel = (await import("./src/model/user.model.js")).default;
+    let createCount = 0;
+    const existingUser = args.existingUser
+        ? { ...args.existingUser, save: async function () { return this; } }
+        : null;
+
+    UserModel.findOne = async (query) => {
+        if (!existingUser) return null;
+        if (query.googleId && existingUser.googleId === query.googleId) return existingUser;
+        if (query.$or?.some((condition) => condition.email === existingUser.email)) return existingUser;
+        return null;
+    };
+    UserModel.create = async (payload) => {
+        createCount += 1;
+        return { ...payload, _id: "new-user", save: async function () { return this; } };
+    };
+
+    const strategy = passport._strategy("google");
+    let error = null;
+    let user = null;
+    try {
+        user = await new Promise((resolve, reject) => {
+            Promise.resolve(strategy._verify(
+                { googleOAuthStateValidation: { valid: true, portal: args.portal } },
+                null,
+                null,
+                {
+                    id: "test-google-id",
+                    displayName: "Test User",
+                    emails: [{ value: args.email }],
+                    photos: [],
+                    _json: { email_verified: true },
+                },
+                (verificationError, verifiedUser) => {
+                    if (verificationError) reject(verificationError);
+                    else resolve(verifiedUser);
+                }
+            )).catch(reject);
+        });
+    } catch (verificationError) {
+        error = verificationError.message;
+    }
+
+    console.log(JSON.stringify({
+        error,
+        role: user?.role ?? null,
+        roles: user?.roles ?? null,
+        createCount,
+    }));
+    process.exit(0);
+`;
+
+const runVerification = (args) => runScenario(
+    {
+        GOOGLE_CLIENT_ID: "unit-test-client-id",
+        GOOGLE_CLIENT_SECRET: "unit-test-client-secret",
+        GOOGLE_CALLBACK_URL: "http://localhost:3000/api/auth/google/callback",
+        PROBE_ARGS: JSON.stringify(args),
+    },
+    verificationProbe
+);
+
 test("backend loads without a Google strategy when GOOGLE_CLIENT_ID is not configured", () => {
     const outcome = runScenario({ GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "" }, strategyProbe);
     assert.equal(outcome.registered, false);
@@ -66,4 +131,108 @@ test("Google callback fails explicitly and safely when Google OAuth is not confi
 
     assert.match(outcome.redirectUrl, /\/organizer\/login\?error=google_auth_failed$/);
     assert.equal(outcome.cookiesSet, 0);
+});
+
+test("Google User login keeps new and existing ordinary accounts User-only", () => {
+    const newUser = runVerification({
+        portal: "user",
+        email: "new-user@example.test",
+    });
+    const existingUser = runVerification({
+        portal: "user",
+        email: "existing-user@example.test",
+        existingUser: {
+            _id: "existing-user",
+            email: "existing-user@example.test",
+            role: "USER",
+            roles: ["USER"],
+        },
+    });
+
+    assert.deepEqual(newUser.roles, ["USER"]);
+    assert.equal(newUser.role, "USER");
+    assert.deepEqual(existingUser.roles, ["USER"]);
+    assert.equal(existingUser.role, "USER");
+});
+
+test("Google User login preserves an explicitly provisioned Organizer role", () => {
+    const outcome = runVerification({
+        portal: "user",
+        email: "organizer@example.test",
+        existingUser: {
+            _id: "organizer-user",
+            email: "organizer@example.test",
+            role: "ORGANIZER",
+            roles: ["ORGANIZER"],
+        },
+    });
+
+    assert.deepEqual(outcome.roles, ["ORGANIZER"]);
+    assert.equal(outcome.role, "ORGANIZER");
+});
+
+test("new Google Organizer signup is rejected without creating an account", () => {
+    const outcome = runVerification({
+        portal: "organizer",
+        email: "new-organizer@example.test",
+    });
+
+    assert.equal(outcome.error, "Organizer access required");
+    assert.equal(outcome.role, null);
+    assert.equal(outcome.roles, null);
+    assert.equal(outcome.createCount, 0);
+});
+
+test("existing Google User cannot gain Organizer membership through OAuth", () => {
+    const outcome = runVerification({
+        portal: "organizer",
+        email: "existing-user@example.test",
+        existingUser: {
+            _id: "existing-user",
+            email: "existing-user@example.test",
+            role: "USER",
+            roles: ["USER"],
+        },
+    });
+
+    assert.equal(outcome.error, "Organizer access required");
+    assert.equal(outcome.role, null);
+    assert.equal(outcome.roles, null);
+    assert.equal(outcome.createCount, 0);
+});
+
+test("provisioned Organizer can use Google OAuth on Organizer portal", () => {
+    const outcome = runVerification({
+        portal: "organizer",
+        email: "organizer@example.test",
+        existingUser: {
+            _id: "organizer-user",
+            email: "organizer@example.test",
+            role: "ORGANIZER",
+            roles: ["ORGANIZER"],
+        },
+    });
+
+    assert.equal(outcome.error, null);
+    assert.equal(outcome.role, "ORGANIZER");
+    assert.deepEqual(outcome.roles, ["ORGANIZER"]);
+    assert.equal(outcome.createCount, 0);
+});
+
+test("Google OAuth rejects Admin membership even when Admin is only in roles array", () => {
+    const outcome = runVerification({
+        portal: "user",
+        email: "admin@example.test",
+        existingUser: {
+            _id: "admin-user",
+            email: "admin@example.test",
+            role: "USER",
+            roles: ["USER", "ADMIN"],
+        },
+    });
+
+    assert.equal(outcome.error, "Admin accounts cannot use Google OAuth");
+    assert.equal(outcome.role, null);
+    assert.equal(outcome.roles, null);
+    assert.equal(outcome.createCount, 0);
 });

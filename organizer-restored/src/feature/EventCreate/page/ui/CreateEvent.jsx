@@ -22,6 +22,7 @@ import OrganizerContact from "../Components/form/OrganizerContact.jsx";
 export default function CreateEvent() {
   const { id } = useParams();
   const { methods, handleSubmit, isSubmitting, isEditing, isLightMode, toggleLightMode } = useCreateEventPage(id);
+  const isImageUploading = methods.watch("isImageUploading", false);
 
   return (
     <FormProvider {...methods}>
@@ -174,7 +175,7 @@ export default function CreateEvent() {
         <EventOrganizers />
         <EventCustomFields />
         <OrganizerContact />
-        <EventFormActions isSubmitting={isSubmitting} />
+        <EventFormActions isSubmitting={isSubmitting || isImageUploading} />
       </form>
     </FormProvider>
   );

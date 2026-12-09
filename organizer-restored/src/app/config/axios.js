@@ -7,6 +7,7 @@ export const API_BASE_URL = (
 export const API_ENDPOINTS = Object.freeze({
   login: "/api/auth/login",
   organizerRegister: "/api/auth/organizer/register",
+  organizerHandoff: "/api/auth/organizer-handoff",
   refresh: "/api/auth/refresh-token",
   logout: "/api/auth/logout",
   currentUser: "/api/auth/current-user",
@@ -56,22 +57,53 @@ apiClient.interceptors.response.use(
     }
 
     originalRequest._retry = true;
+    const staleAuthorization = apiClient.defaults.headers.common.Authorization;
 
     try {
-      refreshRequest ??= apiClient.post(
-        `${API_ENDPOINTS.refresh}?portal=organizer`,
-        {},
-        {
-          skipAuthRefresh: true,
-        }
-      );
+      refreshRequest ??= apiClient
+        .post(
+          `${API_ENDPOINTS.refresh}?portal=organizer`,
+          {},
+          { skipAuthRefresh: true }
+        )
+        .then((refreshResponse) => {
+          const refreshPayload =
+            refreshResponse?.data?.data || refreshResponse?.data || {};
+          const nextAccessToken = refreshPayload.accessToken;
 
-      await refreshRequest;
+          if (!nextAccessToken) {
+            throw new Error("Organizer refresh did not return an access token");
+          }
+
+          apiClient.defaults.headers.common.Authorization = `Bearer ${nextAccessToken}`;
+          return nextAccessToken;
+        })
+        .finally(() => {
+          refreshRequest = null;
+        });
+
+      const nextAccessToken = await refreshRequest;
+
+      originalRequest.headers = originalRequest.headers || {};
+      originalRequest.headers.Authorization = `Bearer ${nextAccessToken}`;
+
       return apiClient(originalRequest);
     } catch (refreshError) {
+      if (
+        staleAuthorization &&
+        apiClient.defaults.headers.common.Authorization === staleAuthorization
+      ) {
+        delete apiClient.defaults.headers.common.Authorization;
+      }
+
+      if (
+        [401, 403].includes(refreshError.response?.status) &&
+        typeof window !== "undefined"
+      ) {
+        window.dispatchEvent(new Event("crt:organizer-session-expired"));
+      }
+
       return Promise.reject(normalizeError(refreshError));
-    } finally {
-      refreshRequest = null;
     }
   }
 );

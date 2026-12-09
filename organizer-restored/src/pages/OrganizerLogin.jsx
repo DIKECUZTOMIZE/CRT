@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { useDispatch } from "react-redux";
 import { toast } from "sonner";
 
@@ -10,8 +10,20 @@ import { isOrganizerRole } from "../app/utils/roleUtils.js";
 import { requestPasswordReset, resetPasswordWithOtp } from "../feature/Auth/api/auth.api.js";
 import { getOtpCountdown } from "../shared/utils/passwordResetTimer.js";
 
+const OAUTH_ERROR_MESSAGES = {
+  organizer_account_not_provisioned:
+    "No Organizer account is linked to this Google account. Please create an Organizer account first.",
+  organizer_access_required:
+    "This Google account does not have Organizer access. Please use an authorized Organizer account.",
+  google_auth_cancelled:
+    "Google sign-in was cancelled. Your previous session was left unchanged.",
+  google_auth_failed:
+    "Google sign-in failed. Please try again.",
+};
+
 const OrganizerLogin = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch();
   const [form, setForm] = useState({ email: "", password: "" });
   const [showPassword, setShowPassword] = useState(false);
@@ -29,6 +41,12 @@ const OrganizerLogin = () => {
   const [isResetSubmitting, setIsResetSubmitting] = useState(false);
   const [otpExpiresAt, setOtpExpiresAt] = useState(null);
   const lastRequestedResetEmailRef = useRef("");
+
+  useEffect(() => {
+    const errorCode = new URLSearchParams(location.search).get("error");
+    const message = OAUTH_ERROR_MESSAGES[errorCode];
+    if (message) setError(message);
+  }, [location.search]);
 
   const otpCountdown = useMemo(() => {
     if (!otpExpiresAt) return { isExpired: false, text: "05:00" };

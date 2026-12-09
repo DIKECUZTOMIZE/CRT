@@ -19,7 +19,7 @@ const [{ default: EventModel }, { default: UserModel }, { default: SessionModel 
   ]);
 
 const createUser = (overrides = {}) => ({
-  _id: "organizer-test-id",
+  _id: "64b000000000000000000001",
   role: "ORGANIZER",
   roles: ["ORGANIZER", "USER"],
   fullName: "Original Organizer",
@@ -187,11 +187,15 @@ test("rejected profile role input cannot grant ADMIN in login JWTs", async (t) =
   t.mock.method(UserModel, "findOne", async () => user);
   t.mock.method(SessionModel, "findOne", async () => null);
   t.mock.method(SessionModel, "create", async () => ({ _id: "mock-session-id" }));
+  t.mock.method(SessionModel, "findOneAndUpdate", async () => ({ _id: "mock-session-id" }));
 
-  const login = await authService.loginUserService({
-    email: user.email,
-    password: "unused-test-password",
-  });
+  const login = await authService.loginUserService(
+    {
+      email: user.email,
+      password: "unused-test-password",
+    },
+    { portalRole: "ORGANIZER" }
+  );
   const accessTokenPayload = jwt.default.verify(
     login.accessToken,
     config.default.auth.accessTokenSecret

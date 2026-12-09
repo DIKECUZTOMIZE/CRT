@@ -1,7 +1,7 @@
-﻿import { useEffect } from "react";
+import { useEffect } from "react";
 import { useDispatch, useSelector } from "react-redux";
 
-import { bootstrapAuth } from "../../feature/Auth/state/auth.slice.js";
+import { bootstrapAuth, organizerSessionExpired } from "../../feature/Auth/state/auth.slice.js";
 
 const AuthBootstrap = ({ children }) => {
   const dispatch = useDispatch();
@@ -12,6 +12,17 @@ const AuthBootstrap = ({ children }) => {
       dispatch(bootstrapAuth());
     }
   }, [dispatch, status]);
+  useEffect(() => {
+    const handleOrganizerSessionExpired = () => {
+      dispatch(organizerSessionExpired());
+    };
+
+    window.addEventListener("crt:organizer-session-expired", handleOrganizerSessionExpired);
+
+    return () => {
+      window.removeEventListener("crt:organizer-session-expired", handleOrganizerSessionExpired);
+    };
+  }, [dispatch]);
 
   if (status === "idle" || status === "loading") {
     return (

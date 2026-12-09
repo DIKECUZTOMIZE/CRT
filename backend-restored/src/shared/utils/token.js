@@ -35,7 +35,27 @@ const buildTokenRoles = (role, roles) => {
 /**
  * Generate access token
  */
-export const generateAccessToken = (userId, role, roles) => {
+// export const generateAccessToken = (userId, role, roles) => {
+//     const tokenRoles = buildTokenRoles(role, roles);
+//     const primaryRole = tokenRoles[0] || ROLES.USER;
+
+//     return jwt.sign(
+//         {
+//             sub: userId,
+//             role: primaryRole,
+//             roles: tokenRoles,
+//         },
+//         config.auth.accessTokenSecret,
+//         {
+//             expiresIn:
+//                 config.auth.jwt.accessToken.expiresIn,
+//         }
+//     );
+// };
+/**
+ * Generate access token
+ */
+export const generateAccessToken = (userId, role, roles, sessionId = null) => {
     const tokenRoles = buildTokenRoles(role, roles);
     const primaryRole = tokenRoles[0] || ROLES.USER;
 
@@ -44,6 +64,7 @@ export const generateAccessToken = (userId, role, roles) => {
             sub: userId,
             role: primaryRole,
             roles: tokenRoles,
+            ...(sessionId ? { sid: sessionId } : {}),
         },
         config.auth.accessTokenSecret,
         {
@@ -52,7 +73,6 @@ export const generateAccessToken = (userId, role, roles) => {
         }
     );
 };
-
 /**
  * Generate refresh token
  */
