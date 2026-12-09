@@ -89,7 +89,6 @@ const normalizeHomeEvent = (event) => {
 };
 
 const DESKTOP_VISIBLE_ITEMS = 6;
-const MOBILE_INITIAL_VISIBLE_ITEMS = 2;
 
 const CompetitionSection = ({
   sectionKey,
@@ -111,7 +110,6 @@ const CompetitionSection = ({
     return rawList.map(normalizeHomeEvent);
   }, [competitions]);
 
-  const initialVisibleCount = isMobile ? MOBILE_INITIAL_VISIBLE_ITEMS : DESKTOP_VISIBLE_ITEMS;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -131,16 +129,16 @@ const CompetitionSection = ({
   }, []);
 
   const visibleItems = useMemo(
-    () => itemsToDisplay.slice(0, initialVisibleCount),
-    [itemsToDisplay, initialVisibleCount],
+    () => isMobile ? itemsToDisplay : itemsToDisplay.slice(0, DESKTOP_VISIBLE_ITEMS),
+    [itemsToDisplay, isMobile],
   );
 
   const handleSliderScroll = (direction) => {
     if (!sliderRef.current) return;
 
-    const cardWidth = sliderRef.current.firstChild?.offsetWidth || 260;
+    const scrollDistance = sliderRef.current.clientWidth / 2;
     sliderRef.current.scrollBy({
-      left: direction === "next" ? cardWidth * 1.2 : -cardWidth * 1.2,
+      left: direction === "next" ? scrollDistance : -scrollDistance,
       behavior: "smooth",
     });
   };
@@ -200,8 +198,8 @@ const CompetitionSection = ({
             </button>
           )}
 
-          {itemsToDisplay.length > 1 && (
-            <div className="hidden items-center gap-1 sm:hidden">
+          {itemsToDisplay.length > 4 && (
+            <div className="flex items-center gap-1 md:hidden">
               <button
                 type="button"
                 aria-label="Scroll left"
@@ -231,7 +229,10 @@ const CompetitionSection = ({
         <div
           ref={sliderRef}
           className="
-            flex
+            grid
+            grid-flow-col
+            grid-rows-2
+            auto-cols-[calc(50%-0.25rem)]
             gap-2
             overflow-x-auto
             pb-2
@@ -240,12 +241,13 @@ const CompetitionSection = ({
             scrollbar-none
             [-ms-overflow-style:none]
             [scrollbar-width:none]
-            sm:grid
-            sm:grid-cols-2
-            sm:gap-5
-            sm:overflow-visible
-            sm:pb-0
+            md:grid-flow-row
+            md:grid-rows-none
+            md:auto-cols-auto
             md:grid-cols-3
+            md:gap-5
+            md:overflow-visible
+            md:pb-0
             lg:grid-cols-4
             xl:grid-cols-5
           "
@@ -257,7 +259,7 @@ const CompetitionSection = ({
             return (
               <div
                 key={id}
-                className="shrink-0 snap-start transition-all duration-300 ease-out w-[calc(50%-0.25rem)] min-w-[calc(50%-0.25rem)] flex-[0_0_calc(50%-0.25rem)] sm:w-full sm:max-w-none sm:min-w-0 sm:flex-none md:min-w-0"
+                className="w-full min-w-0 snap-start transition-all duration-300 ease-out"
                 style={{
                   animation: "cardFade 0.28s ease-out both",
                 }}
