@@ -156,7 +156,7 @@ const NotificationList = ({ selectedState = "", isOpen = false, onClose, onToggl
   }
 
   return (
-    <div className="absolute right-0 top-12 z-50 w-80 overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl shadow-slate-950/60">
+    <div className="fixed left-2 right-2 top-20 z-50 w-auto max-w-none max-h-[calc(100dvh-6rem)] overflow-hidden rounded-2xl md:absolute md:left-auto md:right-0 md:top-12 md:w-80 md:max-h-none border border-slate-800 bg-slate-950 shadow-2xl shadow-slate-950/60">
       <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
         <p className="text-sm font-bold text-white">Notifications</p>
         <div className="flex items-center gap-2">
@@ -179,7 +179,7 @@ const NotificationList = ({ selectedState = "", isOpen = false, onClose, onToggl
         </div>
       </div>
 
-      <div className="max-h-80 overflow-y-auto">
+      <div className="min-h-0 max-h-[calc(100dvh-9rem)] overflow-y-auto md:max-h-80">
         {isLoading ? (
           <div className="px-4 py-6 text-center text-xs text-slate-400">Loading notifications...</div>
         ) : notifications.length === 0 ? (
@@ -203,7 +203,7 @@ const NotificationList = ({ selectedState = "", isOpen = false, onClose, onToggl
                       )}
                     </div>
 
-                    <p className="mt-2 text-sm font-semibold text-white">{notification.message || notification.raw?.message || eventTitle}</p>
+                    <p className="mt-2 break-words [overflow-wrap:anywhere] text-sm font-semibold text-white">{notification.message || notification.raw?.message || eventTitle}</p>
 
                     <p className="hidden mt-1 text-[11px] text-slate-300">Organizer: {organizerName}</p>
 
