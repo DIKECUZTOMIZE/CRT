@@ -38,46 +38,46 @@ const UserLogin = ({ onClose }) => {
     });
 
     return (
-        <main className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top,_rgba(16,185,129,0.15),_transparent_35%),linear-gradient(135deg,#020817_0%,#0f172a_35%,#111827_100%)] px-4 py-4 sm:py-10">
-            <div className="w-full max-w-5xl overflow-hidden rounded-[32px] border border-slate-800/80 bg-slate-900/70 shadow-[0_30px_80px_rgba(2,6,23,0.8)] backdrop-blur-md">
+        <main className="flex min-h-screen items-center justify-center bg-[radial-gradient(circle_at_top,_rgba(16,185,129,0.12),_transparent_38%),linear-gradient(135deg,#f0fdf4_0%,#ffffff_48%,#f8fafc_100%)] px-4 py-4 sm:py-10">
+            <div className="w-full max-w-5xl overflow-hidden rounded-[32px] border border-emerald-100 bg-white shadow-[0_24px_70px_rgba(15,23,42,0.10)]">
                 <div className="grid lg:grid-cols-[1.1fr_0.9fr]">
-                    <div className="hidden bg-gradient-to-br from-emerald-500/20 via-slate-900 to-slate-950 p-10 lg:flex lg:flex-col lg:justify-between">
+                    <div className="hidden bg-gradient-to-br from-emerald-100 via-white to-emerald-50 p-10 lg:flex lg:flex-col lg:justify-between">
                         <div>
-                            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.25em] text-emerald-300">
+                            <div className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.25em] text-emerald-700">
                                 CRT
                             </div>
-                            <h2 className="mt-8 text-4xl font-black leading-tight text-white">Find your next event, create your next memory.</h2>
-                            <p className="mt-4 max-w-md text-base text-slate-300">Explore curated experiences, connect with like-minded people, and participate in competitions designed to inspire and engage.</p>
+                            <h2 className="mt-8 text-4xl font-black leading-tight text-slate-900">Find your next event, create your next memory.</h2>
+                            <p className="mt-4 max-w-md text-base text-slate-700">Explore curated experiences, connect with like-minded people, and participate in competitions designed to inspire and engage.</p>
                         </div>
 
-                        <div className="grid gap-4 text-sm text-slate-200 sm:grid-cols-3">
-                            <div className="rounded-2xl border border-slate-700 bg-slate-900/50 p-4">
-                                <div className="text-2xl font-bold text-emerald-400">120+</div>
-                                <div className="mt-1 text-slate-300">Events</div>
+                        <div className="grid gap-4 text-sm text-slate-700 sm:grid-cols-3">
+                            <div className="rounded-2xl border border-slate-200 bg-white/80 p-4">
+                                <div className="text-2xl font-bold text-emerald-700">120+</div>
+                                <div className="mt-1 text-slate-700">Events</div>
                             </div>
-                            <div className="rounded-2xl border border-slate-700 bg-slate-900/50 p-4">
-                                <div className="text-2xl font-bold text-emerald-400">24K</div>
-                                <div className="mt-1 text-slate-300">Users</div>
+                            <div className="rounded-2xl border border-slate-200 bg-white/80 p-4">
+                                <div className="text-2xl font-bold text-emerald-700">24K</div>
+                                <div className="mt-1 text-slate-700">Users</div>
                             </div>
-                            <div className="rounded-2xl border border-slate-700 bg-slate-900/50 p-4">
-                                <div className="text-2xl font-bold text-emerald-400">4.9</div>
-                                <div className="mt-1 text-slate-300">Rating</div>
+                            <div className="rounded-2xl border border-slate-200 bg-white/80 p-4">
+                                <div className="text-2xl font-bold text-emerald-700">4.9</div>
+                                <div className="mt-1 text-slate-700">Rating</div>
                             </div>
                         </div>
                     </div>
 
                     <form
                         onSubmit={handleSubmit}
-                        className="relative space-y-5 bg-slate-900/80 p-6 pb-[max(1rem,env(safe-area-inset-bottom))] pr-2 sm:p-8 sm:pr-3 lg:max-h-[90vh] lg:overflow-y-auto lg:overscroll-contain lg:scroll-smooth lg:p-10 lg:pr-4"
+                        className="relative space-y-5 bg-white p-6 pb-[max(1rem,env(safe-area-inset-bottom))] pr-2 sm:p-8 sm:pr-3 lg:max-h-[90vh] lg:overflow-y-auto lg:overscroll-contain lg:scroll-smooth lg:p-10 lg:pr-4"
                     >
                         <AuthCloseButton onClose={onClose} />
                         <div>
-                            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-400">Account access</p>
-                            <h1 className="mt-3 text-3xl font-black text-white">Welcome back</h1>
-                            <p className="mt-2 text-sm text-slate-400">Login to join events and competitions.</p>
+                            <p className="text-sm font-semibold uppercase tracking-[0.2em] text-emerald-700">Account access</p>
+                            <h1 className="mt-3 text-3xl font-black text-slate-900">Welcome back</h1>
+                            <p className="mt-2 text-sm text-slate-500">Login to join events and competitions.</p>
                         </div>
 
-                        <label className="block text-sm font-medium text-slate-300">
+                        <label className="block text-sm font-medium text-slate-700">
                             Email
                             <input
                                 name="email"
@@ -87,7 +87,7 @@ const UserLogin = ({ onClose }) => {
                                 onChange={updateField}
                                 autoComplete="email"
                                 placeholder="name@example.com"
-                                className="mt-2 h-12 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-slate-100 placeholder:text-slate-400 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                                className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-slate-800 placeholder:text-slate-500 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                             />
                         </label>
 
@@ -98,46 +98,46 @@ const UserLogin = ({ onClose }) => {
                             onChange={updateField}
                             minLength={8}
                             autoComplete="current-password"
-                            className="bg-slate-950/70"
+                            className="bg-white"
                         />
 
                         <div className="flex items-center justify-end">
                             <button
                                 type="button"
                                 onClick={handleForgotPasswordToggle}
-                                className="text-sm font-medium text-emerald-400 transition hover:text-emerald-300"
+                                className="text-sm font-medium text-emerald-700 transition hover:text-emerald-700"
                             >
                                 Forgot password?
                             </button>
                         </div>
 
                         {showForgotPassword && (
-                            <div ref={forgotPasswordRef} className="space-y-4 rounded-2xl border border-emerald-500/20 bg-slate-950/70 p-4">
+                            <div ref={forgotPasswordRef} className="space-y-4 rounded-2xl border border-emerald-500/20 bg-white p-4">
                                 <div className="flex items-center justify-between gap-2">
-                                    <p className="text-sm font-semibold text-emerald-300">Reset password</p>
+                                    <p className="text-sm font-semibold text-emerald-700">Reset password</p>
                                     <button
                                         type="button"
                                         onClick={() => setShowForgotPassword(false)}
-                                        className="text-xs font-medium text-slate-400 hover:text-white"
+                                        className="text-xs font-medium text-slate-500 hover:text-slate-900"
                                     >
                                         Close
                                     </button>
                                 </div>
 
-                                <label className="block text-sm font-medium text-slate-300">
+                                <label className="block text-sm font-medium text-slate-700">
                                     Email
                                     <input
                                         type="email"
                                         value={resetEmail || formData.email}
                                         onChange={(event) => setResetEmail(event.target.value)}
                                         placeholder="name@example.com"
-                                        className="mt-2 h-11 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-slate-100 placeholder:text-slate-400 outline-none transition focus:border-emerald-500"
+                                        className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-slate-800 placeholder:text-slate-500 outline-none transition focus:border-emerald-500"
                                     />
                                 </label>
 
                                 {resetStatus !== "done" && (
                                     <>
-                                        <label className="block text-sm font-medium text-slate-300">
+                                        <label className="block text-sm font-medium text-slate-700">
                                             If you received a code, enter it here
                                             <input
                                                 type="text"
@@ -146,7 +146,7 @@ const UserLogin = ({ onClose }) => {
                                                 value={resetOtp}
                                                 onChange={(event) => setResetOtp(event.target.value.replace(/\D/g, "").slice(0, 6))}
                                                 placeholder="123456"
-                                                className="mt-2 h-11 w-full rounded-xl border border-slate-700 bg-slate-950/80 px-3 text-slate-100 placeholder:text-slate-400 outline-none transition focus:border-emerald-500"
+                                                className="mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-slate-800 placeholder:text-slate-500 outline-none transition focus:border-emerald-500"
                                             />
                                         </label>
 
@@ -157,7 +157,7 @@ const UserLogin = ({ onClose }) => {
                                             onChange={(event) => setResetPassword(event.target.value)}
                                             minLength={8}
                                             autoComplete="new-password"
-                                            className="bg-slate-950/70"
+                                            className="bg-white"
                                         />
 
                                         <PasswordField
@@ -167,17 +167,17 @@ const UserLogin = ({ onClose }) => {
                                             onChange={(event) => setResetConfirmPassword(event.target.value)}
                                             minLength={8}
                                             autoComplete="new-password"
-                                            className="bg-slate-950/70"
+                                            className="bg-white"
                                         />
                                     </>
                                 )}
 
                                 {resetStatus === "otp-sent" && !otpCountdown.isExpired && (
-                                    <p className="text-xs font-medium text-emerald-300">If received, the code expires in {otpCountdown.text}</p>
+                                    <p className="text-xs font-medium text-emerald-700">If received, the code expires in {otpCountdown.text}</p>
                                 )}
 
                                 {resetMessage && (
-                                    <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-200">
+                                    <p className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-800">
                                         {resetMessage}
                                     </p>
                                 )}
@@ -187,7 +187,7 @@ const UserLogin = ({ onClose }) => {
                                         type="button"
                                         onClick={handleRequestOtp}
                                         disabled={isResetSubmitting}
-                                        className="flex-1 rounded-xl border border-slate-700 bg-slate-950/70 px-3 py-2.5 text-sm font-semibold text-slate-100 transition hover:border-emerald-500 hover:text-emerald-300 disabled:opacity-60"
+                                        className="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-800 transition hover:border-emerald-500 hover:text-emerald-700 disabled:opacity-60"
                                     >
                                         {isResetSubmitting ? "Please wait..." : resetRequestButtonLabel}
                                     </button>
@@ -216,38 +216,19 @@ const UserLogin = ({ onClose }) => {
 
                         <div className="relative my-2">
                             <div className="absolute inset-0 flex items-center">
-                                <div className="w-full border-t border-slate-700" />
+                                <div className="w-full border-t border-slate-200" />
                             </div>
                             <div className="relative flex justify-center">
-                                <span className="bg-slate-900/80 px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-400">or</span>
+                                <span className="bg-white px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">or</span>
                             </div>
                         </div>
 
                         <button
                             type="button"
                             onClick={() => {
-                                const popup = window.open("about:blank", "crt-google-oauth", "popup,width=500,height=650");
-                                if (!popup) {
-                                    window.alert("Please allow popups for Google sign-in.");
-                                    return;
-                                }
-
-                                const handleGoogleMessage = (event) => {
-                                    if (
-                                        event.origin !== window.location.origin ||
-                                        event.source !== popup ||
-                                        event.data?.type !== "CRT_GOOGLE_AUTH_SUCCESS"
-                                    ) return;
-
-                                    window.removeEventListener("message", handleGoogleMessage);
-                                    if (!popup.closed) popup.close();
-                                    window.location.replace("/");
-                                };
-
-                                window.addEventListener("message", handleGoogleMessage);
-                                popup.location.href = `${API_BASE_URL}/api/auth/google/login`;
+                                window.location.replace(`${API_BASE_URL}/api/auth/google/login`);
                             }}
-                            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-950/70 font-semibold text-slate-100 transition hover:border-emerald-500 hover:text-emerald-300"
+                            className="flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white font-semibold text-slate-800 transition hover:border-emerald-500 hover:text-emerald-700"
                         >
                             <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
                                 <path fill="#EA4335" d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.2.8 3.9 1.5l2.7-2.6C16.8 3.3 14.7 2.4 12 2.4 6.9 2.4 2.8 6.5 2.8 11.6S6.9 20.8 12 20.8c6.9 0 11.5-4.8 11.5-11.6 0-.8-.1-1.5-.2-2.2H12z" />
@@ -258,8 +239,8 @@ const UserLogin = ({ onClose }) => {
                             Continue with Google
                         </button>
 
-                        <p className="text-center text-sm text-slate-400">
-                            New user? <Link to="/register" className="font-semibold text-emerald-400 transition hover:text-emerald-300">Create account</Link>
+                        <p className="text-center text-sm text-slate-500">
+                            New user? <Link to="/register" className="font-semibold text-emerald-700 transition hover:text-emerald-700">Create account</Link>
                         </p>
                     </form>
                 </div>
