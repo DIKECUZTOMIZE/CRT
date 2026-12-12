@@ -48,7 +48,9 @@ export const handoffToOrganizer = async () => {
 
 export const getCurrentUser = async () => {
     try {
-        const response = await apiClient.get(API_ENDPOINTS.currentUser);
+        const response = await apiClient.get(API_ENDPOINTS.currentUser, {
+        params: { portal: "user" },
+    });
         return response.data;
     } catch (error) {
         throw normalizeError(error);
